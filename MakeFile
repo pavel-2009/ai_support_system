@@ -7,7 +7,7 @@ down:
 test:
 		pytest app/tests/ --cov=app --cov-report=term-missing
 
-m='auto_commit'
+m=auto_commits
 commit:
 		git add .
 		git commit -m "$(m)"
