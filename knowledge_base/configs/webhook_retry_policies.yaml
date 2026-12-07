@@ -1,0 +1,90 @@
+endpoint_limits_and_timeouts:
+  crud_endpoints: ["GET /v2/webhooks", "POST /v2/webhooks", "PATCH /v2/webhooks/{endpoint_id}", "DELETE /v2/webhooks/{endpoint_id}"]
+  starter_max_endpoints: 3
+  starter_timeout_seconds: 5
+  growth_max_endpoints: 20
+  growth_timeout_seconds: 10
+  scale_max_endpoints: 100
+  scale_timeout_seconds: 15
+  tls_handshake_max_attempts: 3
+  tls_error_code: "ERR_WEBHOOK_TLS_HANDSHAKE"
+  violation_error_code: "ERR_PLAN_FEATURE_RESTRICTED"
+  description: |-
+    Ограничения числа активных исходящих вебхук-эндпоинтов и таймауты ожидания HTTP-ответа от сервера-приёмника по тарифам. Starter допускает 3 активных эндпоинта с таймаутом 5s, Growth — 20 эндпоинтов с таймаутом 10s, а Scale — 100 эндпоинтов с таймаутом 15s. Управление конфигурацией выполняется через GET, POST, PATCH и DELETE /v2/webhooks/{endpoint_id}. Вебхуки строго разделяются на live-подписки (срабатывают от ключей cp_live_) и test-подписки (инициируются только песочницей cp_test_), а для тарифа Scale гарантируется доставка со статических IPv4-адресов 185.220.44.12/32 и 185.220.44.13/32 с поддержкой клиентского сертификата mTLS.
+  enforcement_notes: |-
+    Сервер-приёмник должен вернуть статус 2xx в пределах таймаута плана (5s, 10s или 15s); при превышении времени ожидания попытка считается неудачной и переходит в расписание ретраев. При проблемах с защищённым соединением (TLS 1.2+) воркер выполняет до 3 попыток TLS-рукопожатия, после чего фиксирует ошибку ERR_WEBHOOK_TLS_HANDSHAKE. Превышение лимита эндпоинтов или попытка включить mTLS и статический egress на Starter/Growth отклоняется с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED. При этом developer управляет test-вебхуками и фильтрами событий на live-подписках, а admin и owner — ротацией live whsec_ (12h окно) и повторным включением эндпоинтов.
+
+retry_status_classification:
+  retryable_http_statuses: [408, 409, 425, 429, 500, 502, 503, 504]
+  retryable_transport_failures: ["timeout", "connection_drop", "tls_handshake_failure"]
+  tls_max_attempts: 3
+  max_retry_after_seconds: 3600
+  idempotency_event_header: "X-CloudPulse-Event-Id"
+  delivery_attempt_header: "X-CloudPulse-Delivery-Id"
+  tls_error_code: "ERR_WEBHOOK_TLS_HANDSHAKE"
+  violation_error_code: "ERR_WEBHOOK_ENDPOINT_DISABLED"
+  description: |-
+    Классификация временных сбоев доставки вебхуков, подлежащих автоматическому повтору (retryable), и структура заголовков трассировки и криптографической верификации. В категорию ретраев входят таймауты ожидания ответа, обрывы TCP-соединения, сбои TLS-рукопожатия (до 3 попыток до ERR_WEBHOOK_TLS_HANDSHAKE), а также HTTP-ответы приёмника 408, 409, 425, 429, 500, 502, 503 и 504. Для идемпотентной дедупликации на стороне приёмника заголовок X-CloudPulse-Event-Id (evt_<ulid>) остаётся неизменным на всех повторах, тогда как X-CloudPulse-Delivery-Id (del_<ulid>) уникален для каждой попытки. Дополнительно передаются X-CloudPulse-Timestamp и X-CloudPulse-Signature-256 (HMAC-SHA256 по "{timestamp}.{raw_body}").
+  enforcement_notes: |-
+    При получении HTTP 429 от эндпоинта приёмника диспетчер CloudPulse учитывает заголовок Retry-After в пределах до 3600s (значения больше 3600s ограничиваются этим порогом). Если все запланированные по тарифу ретраи завершились ошибкой, инкрементируется счётчик последовательных сбоев эндпоинта (при достижении порога 25, 50 или 100 срабатывает auto_disabled и ERR_WEBHOOK_ENDPOINT_DISABLED), а сообщение перемещается в DLQ на тарифах Growth (7 days) и Scale (30 days). Неизменный X-CloudPulse-Event-Id помогает безопасно отсеивать дубли при обрыве связи после ответа 2xx, а проверка нераспарсенного raw_body и окна ±300s исключает ложные срабатывания ERR_WEBHOOK_SIGNATURE_MISMATCH и ERR_WEBHOOK_TIMESTAMP_SKEW.
+
+fatal_no_retry_rules:
+  non_retryable_http_statuses: [400, 401, 403, 404, 405, 422]
+  immediate_disable_http_status: 410
+  disallowed_redirect_statuses: [301, 302, 307, 308]
+  follow_redirects: false
+  gone_error_code: "ERR_WEBHOOK_GONE_410"
+  redirect_error_code: "ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED"
+  violation_error_code: "ERR_WEBHOOK_ENDPOINT_DISABLED"
+  description: |-
+    Жёсткие правила немедленного отказа от повторных попыток доставки при постоянных клиентских ошибках, удалении целевого ресурса или HTTP-редиректах. HTTP-коды 400, 401, 403, 404, 405 и 422 классифицируются как non-retryable и немедленно завершают цикл доставки конкретного события без постановки в экспоненциальный график backoff. Любые HTTP-редиректы 301, 302, 307 и 308 категорически запрещены политикой безопасности платформы: диспетчер CloudPulse никогда не переходит по заголовку Location и сразу помечает такую доставку как критический отказ без повторных попыток.
+  enforcement_notes: |-
+    Каждый отказ из списка 400, 401, 403, 404, 405, 422 мгновенно увеличивает счётчик ошибок подряд на эндпоинте в направлении лимита auto_disabled (25 на Starter, 50 на Growth, 100 на Scale). Особое правило действует для HTTP 410 Gone: уже с 1-й попытки такой ответ переводит эндпоинт в статус auto_disabled с кодом ERR_WEBHOOK_GONE_410, а дальнейшие обращения блокируются с 409 ERR_WEBHOOK_ENDPOINT_DISABLED. Ответы 301/302/307/308 сразу фиксируются с кодом ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED; для восстановления администратору (owner или admin; developer получает 403 ERR_RBAC_ADMIN_REQUIRED) нужно обновить целевой URL через PATCH /v2/webhooks/{endpoint_id} и повторно активировать эндпоинт через POST /v2/webhooks/{endpoint_id}/enable.
+
+exponential_backoff_schedule:
+  jitter_percent: 15
+  starter_max_retries: 5
+  starter_window_hours: 2
+  growth_max_retries: 8
+  growth_window_hours: 24
+  scale_max_retries: 12
+  scale_window_hours: 72
+  schedule_seconds: [30, 120, 600, 1800, 3600, 10800, 28800, 39600, 57600, 86400, 86400, 86400]
+  schedule_labels: ["30s", "2m", "10m", "30m", "1h", "3h", "8h", "11h", "16h", "24h", "24h", "24h"]
+  violation_error_code: "ERR_WEBHOOK_ENDPOINT_DISABLED"
+  description: |-
+    Расписание экспоненциальных пауз backoff при повторных доставках вебхуков с рандомизированным разбросом ±15% jitter. Первые пять интервалов составляют 30s, 2m, 10m, 30m и 1h — на этом план Starter завершает цикл примерно за 2h. План Growth добавляет попытки 6–8 с паузами 3h, 8h и 11h, доводя общее окно доставки до ~24h. План Scale добавляет попытки 9–12 с интервалами 16h, 24h, 24h и 24h, расширяя суммарный период ретраев до ~72h с сохранением неизменного X-CloudPulse-Event-Id на каждом шаге.
+  enforcement_notes: |-
+    Случайный разброс ±15% jitter распределяет нагрузку во времени и защищает сервер-приёмник от пикового шторма после устранения аварии. Любой успешный ответ 2xx в пределах таймаута плана (5s на Starter, 10s на Growth, 15s на Scale) немедленно обнуляет счётчик последовательных ошибок. По исчерпании 5 попыток на Starter событие удаляется без архивации, так как DLQ не поддерживается (ERR_PLAN_FEATURE_RESTRICTED). На Growth после 8 неудач (~24h) событие попадает в DLQ на 7 days, а на Scale после 12 неудач (~72h) — в DLQ на 30 days.
+
+auto_disable_and_recovery_policy:
+  starter_consecutive_failures: 25
+  growth_consecutive_failures: 50
+  scale_consecutive_failures: 100
+  immediate_disable_status: 410
+  reenable_endpoint: "POST /v2/webhooks/{endpoint_id}/enable"
+  rotate_secret_endpoint: "POST /v2/webhooks/{endpoint_id}/rotate-secret"
+  live_reenable_roles: ["owner", "admin"]
+  forbidden_live_role: "developer"
+  gone_error_code: "ERR_WEBHOOK_GONE_410"
+  rbac_error_code: "ERR_RBAC_ADMIN_REQUIRED"
+  violation_error_code: "ERR_WEBHOOK_ENDPOINT_DISABLED"
+  description: |-
+    Политика автоматической блокировки неисправных эндпоинтов (auto_disabled) и регламент их повторного включения и ротации секрета подписи. Порог последовательных ошибок доставки зависит от тарифа: 25 подряд ошибок на Starter, 50 подряд на Growth и 100 подряд на Scale. Кроме того, единичный ответ HTTP 410 Gone переводит эндпоинт в состояние auto_disabled немедленно с самой первой попытки (ERR_WEBHOOK_GONE_410). Плановая ротация секрета whsec_<40_hex> выполняется через POST /v2/webhooks/{endpoint_id}/rotate-secret с 12-часовым окном двойной подписи в заголовке X-CloudPulse-Signature-256 формата v1=<new_hex>,v0=<old_hex>. Любая успешная доставка 2xx обнуляет накопленный счётчик сбоев.
+  enforcement_notes: |-
+    Пока вебхук находится в статусе auto_disabled, отправка новых событий блокируется с кодом HTTP 409 ERR_WEBHOOK_ENDPOINT_DISABLED, а недоставленные сообщения сохраняются в очереди DLQ на тарифах Growth (7 days) и Scale (30 days; на Starter DLQ отсутствует — ERR_PLAN_FEATURE_RESTRICTED). Повторно активировать live-эндпоинт через POST /v2/webhooks/{endpoint_id}/enable или выполнить ротацию live whsec_ вправе исключительно роли owner и admin; для роли developer такой вызов отклоняется с HTTP 403 ERR_RBAC_ADMIN_REQUIRED, хотя developer может свободно управлять test-вебхуками и фильтрами событий на live-подписках через PATCH. Успешная активация сбрасывает счётчик ошибок подряд.
+
+dlq_retention_and_replay_policy:
+  starter_dlq_supported: false
+  growth_dlq_retention_days: 7
+  scale_dlq_retention_days: 30
+  replay_endpoint: "POST /v2/webhooks/{endpoint_id}/dlq/replay"
+  permitted_replay_roles: ["owner", "admin", "developer"]
+  forbidden_replay_role: "viewer"
+  plan_restricted_code: "ERR_PLAN_FEATURE_RESTRICTED"
+  rbac_error_code: "ERR_RBAC_READ_ONLY"
+  violation_error_code: "ERR_DLQ_RETENTION_EXPIRED"
+  description: |-
+    Правила хранения недоставленных сообщений в Dead Letter Queue (DLQ) и запуска отложенного перепроигрывания через POST /v2/webhooks/{endpoint_id}/dlq/replay. На плане Starter очередь DLQ не предоставляется, на Growth сообщения хранятся 7 days, а на Scale — 30 days после исчерпания 8 или 12 попыток ретраев (за 24h или 72h соответственно). Механизм DLQ replay позволяет восстановить 100% накопленных событий после устранения сбоев приёмника или инцидентов подписи, таких как INC-2026-012 от 2026-10-04, когда рассинхронизация NTP (+340s) на 2 воркерах подписи вызвала ложные ошибки ERR_WEBHOOK_TIMESTAMP_SKEW и накопила 28,400 событий в DLQ за 38 минут.
+  enforcement_notes: |-
+    Обращение к DLQ или вызов реплея на плане Starter возвращает HTTP 403 ERR_PLAN_FEATURE_RESTRICTED. При попытке запросить или перепроиграть сообщения старше 7 days на Growth или 30 days на Scale API возвращает ошибку ERR_DLQ_RETENTION_EXPIRED. Запускать POST /v2/webhooks/{endpoint_id}/dlq/replay разрешено ролям owner, admin и developer (а также management-ключам cp_mgmt_), тогда как viewer получает HTTP 403 ERR_RBAC_READ_ONLY и не видит тела доставок вебхуков. Перед запуском реплея на отключённом live-эндпоинте необходимо, чтобы admin или owner предварительно выполнил POST /v2/webhooks/{endpoint_id}/enable (иначе сохраняется 409 ERR_WEBHOOK_ENDPOINT_DISABLED).

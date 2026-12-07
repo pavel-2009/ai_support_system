@@ -1,0 +1,430 @@
+{
+  "catalog_metadata": {
+    "catalog_id": "error_catalog_auth_and_rbac",
+    "version": "2.0.0",
+    "product": "CloudPulse",
+    "api_version": "v2",
+    "language": "ru",
+    "entry_count": 12,
+    "scope": "Errors for authentication, API key lifecycle, RBAC permissions, plan restrictions, and regional residency",
+    "last_updated": "2026-10-15"
+  },
+  "entries": [
+    {
+      "error_code": "ERR_AUTH_HEADER_INVALID",
+      "http_status": 401,
+      "retryable": false,
+      "category": "authentication",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest",
+        "GET /v2/webhooks",
+        "GET /v2/keys",
+        "GET /v2/billing/usage",
+        "POST /v2/privacy/deletions"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Запрос к API v2 отклонён из-за отсутствующего, синтаксически некорректного или устаревшего заголовка аутентификации. Все маршруты `/v2/*` на базовом эндпоинте `https://api.cloudpulse.io` (`us-east`) и региональном эндпоинте `https://eu-central.api.cloudpulse.io` (`eu-central`, только тариф `Scale`) принимают исключительно стандартный HTTP-заголовок `Authorization: Bearer <key>`. Передача устаревшего заголовка `X-API-Key` на `/v2/*`, пустой токен или нарушение шаблона ключа немедленно отклоняются с HTTP `401` `ERR_AUTH_HEADER_INVALID` без возможности автоматического повтора. Данная проверка выполняется на edge-шлюзе до маршрутизации к обработчику воркспейса.",
+      "root_causes": [
+        "При миграции с legacy `POST /v1/track` в HTTP-запросах сохранился устаревший заголовок `X-API-Key` вместо обязательного в API v2 заголовка `Authorization: Bearer <key>`.",
+        "Заголовок `Authorization` полностью отсутствует, задана неподдерживаемая схема (`Basic` или `Token` вместо `Bearer`), либо корпоративный балансировщик удалил заголовок при проксировании.",
+        "Значение API-ключа содержит ведущие или хвостовые пробелы, перевод строки `\\n` из файла `.env` или не соответствует маске `cp_live_<32_alnum>`, `cp_test_<32_alnum>`, `cp_mgmt_<32_alnum>`."
+      ],
+      "remediation_steps": [
+        "Замените `X-API-Key` на `Authorization: Bearer <key>` во всех клиентах `/v2/*` и убедитесь, что промежуточные API-шлюзы пробрасывают заголовок `Authorization` без модификации.",
+        "Очистите строку секрета функцией `.strip()` при чтении из переменных окружения и проверьте, что префикс равен `cp_live_`, `cp_test_` или `cp_mgmt_`, а длина суффикса составляет ровно `32` алфавитно-цифровых символа.",
+        "Обновите интеграцию на официальные библиотеки CloudPulse (`cloudpulse-sdk >= 2.4.0` для Python, `@cloudpulse/node >= 3.2.0` для Node.js, `github.com/cloudpulse-io/cloudpulse-go/v2 >= v2.1.0` для Go), которые формируют заголовок `Bearer` автоматически и работают со всеми эндпоинтами v2."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_AUTH_HEADER_INVALID",
+          "http_status": 401,
+          "message": "Invalid or missing Authorization Bearer header. Legacy X-API-Key is not supported on /v2/*.",
+          "request_id": "req_01J9AUTHHEADER001"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_AUTH_WRONG_TOKEN_TYPE",
+      "http_status": 401,
+      "retryable": false,
+      "category": "authentication",
+      "affected_endpoints": [
+        "/v2/*"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "В заголовке `Authorization: Bearer` передан секрет неподходящего класса — наиболее часто секрет подписи исходящих вебхуков `whsec_<40_hex>` вместо API-ключа CloudPulse. Секрет `whsec_` предназначен исключительно для проверки подлинности входящих доставок вебхуков по заголовку `X-CloudPulse-Signature-256` на вашей стороне и никогда не даёт доступа к REST API `/v2/*`. Ошибка также возникает при подстановке временного JWT-токена пользовательской сессии, строки с ошибкой префикса или постороннего токена вместо одного из трёх классов API-ключей CloudPulse.",
+      "root_causes": [
+        "В переменных окружения или менеджере секретов перепутаны значения: `whsec_<40_hex>` указан как Bearer-токен в клиенте отправки событий `POST /v2/events`, `POST /v2/events/batch` или `POST /v2/metrics/ingest`.",
+        "В пайплайн CI/CD или скрипт автоматизации воркспейса передан секрет вебхука или сессионный токен браузерного UI вместо management-ключа `cp_mgmt_<32_alnum>`.",
+        "Разработчик скопировал секрет из раздела настройки вебхука (`POST /v2/webhooks` или `POST /v2/webhooks/{endpoint_id}/rotate-secret`), ошибочно приняв его за универсальный ключ API для вызова эндпоинтов."
+      ],
+      "remediation_steps": [
+        "Сверьте префикс используемого токена: для отправки бизнес-событий и метрик применяйте `cp_live_<32_alnum>` (production, расходует месячную квоту и запускает `live`-вебхуки) или `cp_test_<32_alnum>` (sandbox, без расхода квоты), а для автоматизации настроек на `Growth` и `Scale` — `cp_mgmt_<32_alnum>`.",
+        "Оставьте секрет `whsec_<40_hex>` исключительно внутри сервиса-приёмника вебхуков для расчёта `HMAC-SHA256(whsec, \"{timestamp}.{raw_body}\")` и сверки заголовка `X-CloudPulse-Timestamp` с допустимым сдвигом `300s`.",
+        "Если нужный API-ключ отсутствует или утрачен, выпустите новый через `POST /v2/keys` или в консоли (роль `admin`/`owner` для `cp_live_`/`cp_mgmt_`, либо `developer`+ для `cp_test_`)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_AUTH_WRONG_TOKEN_TYPE",
+          "http_status": 401,
+          "message": "Webhook signing secret whsec_ cannot be used as a Bearer API key.",
+          "request_id": "req_01J9WRONGTYPE002"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_AUTH_KEY_REVOKED",
+      "http_status": 401,
+      "retryable": false,
+      "category": "authentication",
+      "affected_endpoints": [
+        "/v2/*"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Переданный API-ключ (`cp_live_`, `cp_test_` или `cp_mgmt_`) был отозван администратором либо истёк его переходный период после плановой ротации. При экстренном отзыве через `DELETE /v2/keys/{key_id}` или при вызове `POST /v2/keys/{key_id}/rotate` с флагом `emergency_revoke: true` инвалидация ключа распространяется на все edge-узлы CloudPulse в течение `15` секунд. При плановой ротации прежний ключ продолжает работать только в рамках заданного `grace_period_hours`, после чего все запросы отклоняются с HTTP `401` `ERR_AUTH_KEY_REVOKED`.",
+      "root_causes": [
+        "Выполнена плановая ротация `POST /v2/keys/{key_id}/rotate`, и по истечении `grace_period_hours` (по умолчанию `24` часа; предел `24` на `Starter`, `72` на `Growth`, `168` на `Scale`) часть сервисов продолжила отправлять запросы со старым ключом.",
+        "Пользователь с ролью `owner` или `admin` (либо `developer` для `cp_test_`) выполнил экстренный отзыв ключа `DELETE /v2/keys/{key_id}` при подозрении на утечку секрета.",
+        "На тестовом или staging-окружении сохранился закэшированный в памяти воркера старый токен после пересоздания песочничного ключа `cp_test_`."
+      ],
+      "remediation_steps": [
+        "Проверьте текущий статус ключей через `GET /v2/keys` (`owner` и `admin` видят все ключи; `developer` видит маскированный префикс вроде `cp_live_8a3f****` и ключи `cp_test_`; `viewer` получает `ERR_RBAC_READ_ONLY`) и проверьте audit logs (`7 days` `Starter`, `90 days` `Growth`, `365 days` `Scale`).",
+        "Выпустите новый ключ через `POST /v2/keys` или заберите новый токен, выданный при `POST /v2/keys/{key_id}/rotate`, и обновите конфигурацию на всех воркерах без кэширования старого секрета.",
+        "На будущее при плановой ротации заранее передавайте достаточный `grace_period_hours` в допустимых лимитах тарифа до начала выката обновления."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_AUTH_KEY_REVOKED",
+          "http_status": 401,
+          "message": "API key has been revoked or its rotation grace period has expired.",
+          "request_id": "req_01J9KEYREVOKED03"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_AUTH_IP_NOT_ALLOWED",
+      "http_status": 403,
+      "retryable": false,
+      "category": "network_security",
+      "affected_endpoints": [
+        "/v2/*"
+      ],
+      "applies_to_plans": [
+        "Scale"
+      ],
+      "summary": "Входящее соединение к API отклонено, поскольку исходный публичный IP-адрес клиента не входит в список разрешённых CIDR-подсетей `allowed_cidrs` на используемом API-ключе. Фильтрация по `allowed_cidrs` поддерживается исключительно на тарифе `Scale` (попытка задать `allowed_cidrs` на `Starter` или `Growth` вызывает HTTP `403` `ERR_PLAN_FEATURE_RESTRICTED`) и защищает production-ключи от эксплуатации из недоверенных сетей. Не путайте `allowed_cidrs` для входящих вызовов API со статическими исходящими IP вебхуков (`185.220.44.12/32`, `185.220.44.13/32`), с которых сам CloudPulse доставляет уведомления.",
+      "root_causes": [
+        "Исходящий NAT-шлюз, облачная функция или узел кластера клиента получил новый динамический публичный IPv4-адрес, который отсутствует в списке `allowed_cidrs` данного ключа.",
+        "Разработчик запускает скрипт или curl с рабочего ноутбука, домашнего провайдера или неучтённого корпоративного VPN, применяя production-ключ `Scale` со строгим IP-фильтром.",
+        "В настройках `allowed_cidrs` ошибочно прописан локальный адрес RFC 1918 (`10.x.x.x`), неверная маска подсети `/32` либо адрес внутреннего балансировщика без учёта реального внешнего egress-адреса при выходе в интернет."
+      ],
+      "remediation_steps": [
+        "Определите фактический внешний публичный IPv4-адрес, с которого приложение отправляет трафик на `https://api.cloudpulse.io` (`us-east`) или `https://eu-central.api.cloudpulse.io` (`eu-central`), например выполнив проверочный запрос из той же подсети.",
+        "Обратитесь к пользователю с ролью `owner` или `admin` (у `developer` и `viewer` нет прав редактировать `allowed_cidrs` и управлять `cp_live_`/`cp_mgmt_`), чтобы добавить нужный CIDR-диапазон на ключе.",
+        "Для локальной разработки и ручной отладки из произвольных сетей используйте отдельный sandbox-ключ `cp_test_<32_alnum>` без жёсткой привязки к серверным CIDR и без расхода месячной квоты воркспейса."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_AUTH_IP_NOT_ALLOWED",
+          "http_status": 403,
+          "message": "Client source IP is not in the key allowed_cidrs allowlist.",
+          "request_id": "req_01J9IPDENIED004"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_KEY_SCOPE_INSUFFICIENT",
+      "http_status": 403,
+      "retryable": false,
+      "category": "authorization",
+      "affected_endpoints": [
+        "GET /v2/keys",
+        "POST /v2/keys",
+        "DELETE /v2/keys/{key_id}",
+        "POST /v2/keys/{key_id}/rotate",
+        "POST /v2/webhooks",
+        "GET /v2/billing/usage",
+        "POST /v2/privacy/deletions"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Использованный API-ключ прошёл аутентификацию, однако его класс (`cp_test_`, `cp_live_`, `cp_mgmt_`) или назначенный набор разрешений (scopes) не допускает операцию на целевом эндпоинте. Эта ошибка проверяет исключительно полномочия самого токена, в отличие от проверок пользовательской роли `ERR_RBAC_*`. В частности, песочничный ключ `cp_test_<32_alnum>` предназначен только для отладочного приёма данных и при любом обращении к `/v2/keys` всегда получает HTTP `403` `ERR_KEY_SCOPE_INSUFFICIENT`.",
+      "root_causes": [
+        "Отправлен запрос к `/v2/keys`, `GET /v2/billing/usage` или `POST /v2/privacy/deletions` с sandbox-ключом `cp_test_`, который работает только с тестовыми событиями, метриками и `test`-вебхуками.",
+        "Скрипт автоматизации воркспейса пытается использовать ingestion-ключ `cp_live_` для создания вебхуков, правил алертов, управления ключами или экспорта usage вместо специализированного ключа управления `cp_mgmt_`.",
+        "Ключ `cp_live_` выпущен с узким набором разрешений (например, только запись событий `events:write`), но применяется сервисом для чтения аналитических данных или запуска GDPR-удалений."
+      ],
+      "remediation_steps": [
+        "Для программного управления ключами, вебхуками, правилами алертов и выгрузки `GET /v2/billing/usage` используйте ключ `cp_mgmt_<32_alnum>` (доступен на `Growth` до `3` ключей и на `Scale` до `20` ключей; на `Starter` лимит `cp_mgmt_` равен `0`, управление выполняется через веб-консоль).",
+        "Учтите, что создавать, ротировать и отзывать ключи `cp_mgmt_` и `cp_live_` имеют право только пользователи с ролями `owner` и `admin` (для `developer` будет ошибка `ERR_RBAC_ROLE_FORBIDDEN`).",
+        "Применяйте `cp_test_` исключительно в песочнице (`50 RPS`, `100,000` событий/сутки, `7 days` хранения), а для production-потока событий, метрик и чтения данных — ключ `cp_live_` с корректным набором scopes."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_KEY_SCOPE_INSUFFICIENT",
+          "http_status": 403,
+          "message": "API key prefix or scopes do not permit access to /v2/keys.",
+          "request_id": "req_01J9SCOPEERR005"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_KEY_GRACE_PERIOD_EXCEEDED",
+      "http_status": 422,
+      "retryable": false,
+      "category": "key_lifecycle",
+      "affected_endpoints": [
+        "POST /v2/keys/{key_id}/rotate"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "При вызове эндпоинта ротации `POST /v2/keys/{key_id}/rotate` передано значение параметра `grace_period_hours`, превышающее максимальный предел текущего тарифного плана. Параметр `grace_period_hours` определяет длительность переходного окна в часах, в течение которого старый и новый API-ключи действуют одновременно для бесшовного переключения сервисов. Максимально допустимый предел составляет `24` часа на `Starter`, `72` часа на `Growth` и `168` часов на `Scale`, а при отсутствии поля применяется значение по умолчанию `24` часа.",
+      "root_causes": [
+        "Скрипт ротации запросил `grace_period_hours: 48` или `72` для воркспейса на тарифе `Starter`, где допустимо не более `24` часов.",
+        "В запросе к воркспейсу на тарифе `Growth` указано значение свыше `72` часов (например, `168` часов, поддерживаемое только на тарифе `Scale`).",
+        "Передано некорректное значение (отрицательное число, ноль или строка вместо целого числа), когда вместо переходного периода требовался немедленный отзыв старого ключа."
+      ],
+      "remediation_steps": [
+        "Уменьшите `grace_period_hours` в теле запроса `POST /v2/keys/{key_id}/rotate` до границ текущего плана: `<= 24` (`Starter`), `<= 72` (`Growth`) или `<= 168` (`Scale`), либо вовсе не передавайте параметр, чтобы использовать стандартные `24` часа.",
+        "Если при компрометации секрета старый ключ нужно отключить немедленно (блокировка на всех edge-узлах происходит в течение `15` секунд), передайте `emergency_revoke: true` вместо нулевого `grace_period_hours`.",
+        "Если процессу деплоя команды обязательно требуется 7-дневное окно параллельной работы ключей (`168` часов), попросите `owner` перевести воркспейс на тариф `Scale`; учтите, что после истечения окна старый ключ вернёт `ERR_AUTH_KEY_REVOKED`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_KEY_GRACE_PERIOD_EXCEEDED",
+          "http_status": 422,
+          "message": "Requested grace_period_hours exceeds plan maximum (24h Starter, 72h Growth, 168h Scale).",
+          "request_id": "req_01J9GRACEMAX006"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_RBAC_OWNER_REQUIRED",
+      "http_status": 403,
+      "retryable": false,
+      "category": "rbac",
+      "affected_endpoints": [
+        "/v2/billing/*",
+        "/v2/workspace/*"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Запрошенную операцию вправе выполнить исключительно единственный владелец воркспейса (`owner`). В модели RBAC CloudPulse в каждом воркспейсе существует только один `owner`. Даже пользователь с ролью `admin`, обладающий полными техническими правами на управление участниками, SSO/SCIM, ключами и вебхуками, при попытке изменить коммерческие параметры, биллинг, лимиты расходов или правовой статус воркспейса получает HTTP `403` `ERR_RBAC_OWNER_REQUIRED`.",
+      "root_causes": [
+        "Пользователь с ролью `admin` пытается повысить или понизить тарифный план (`Starter`, `Growth`, `Scale`) либо отредактировать платёжные карты, реквизиты и инвойсы.",
+        "Администратор пытается задать или изменить лимит перерасхода `spending_cap_usd` (на `Growth` и `Scale`) либо включить 10-процентный экстренный буфер `grace_buffer_enabled` (доступен только на `Scale`).",
+        "Участник с ролью `admin`, `developer` или `viewer` пытается подписать соглашение DPA, запустить передачу прав `owner` (процедура требует 2FA и 24-часового security hold) или полностью удалить воркспейс из системы и прекратить биллинг."
+      ],
+      "remediation_steps": [
+        "Передайте выполнение задачи текущему единственному `owner` воркспейса; помните, что роль `admin` имеет право лишь просматривать счётчики потребления `GET /v2/billing/usage` и экспорт usage в режиме строгого read-only без возможности каких-либо мутаций биллинга или тарифа.",
+        "Если приём событий остановлен из-за `ERR_QUOTA_SPENDING_CAP_REACHED` или на `15+` день просрочки оплаты (`ERR_BILLING_PAYMENT_PAST_DUE`), именно `owner` должен поднять `spending_cap_usd` или оплатить инвойс (разблокировка приёма наступает автоматически за `60s`).",
+        "При передаче управления другому ответственному лицу действующий `owner` должен инициировать перенос прав лично с обязательным прохождением 2FA и ожиданием 24-часового security hold."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_RBAC_OWNER_REQUIRED",
+          "http_status": 403,
+          "message": "This operation requires the single workspace owner role.",
+          "request_id": "req_01J9OWNERREQ007"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_RBAC_ADMIN_REQUIRED",
+      "http_status": 403,
+      "retryable": false,
+      "category": "rbac",
+      "affected_endpoints": [
+        "POST /v2/webhooks/{endpoint_id}/enable",
+        "POST /v2/webhooks/{endpoint_id}/rotate-secret",
+        "POST /v2/privacy/deletions"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Выполняемое административное действие недоступно для ролей `developer` и `viewer` и требует уровня прав `admin` или `owner`. Хотя роль `developer` вправе редактировать фильтры событий на `live`-вебхуках, управлять правилами алертов, ставить `silence` до `24h` и запускать реплей из очереди доставок (`POST /v2/webhooks/{endpoint_id}/dlq/replay`), критические операции восстановления отключённых production-вебхуков, смены live-секретов, управления пользователями и GDPR-удалений защищены проверкой `ERR_RBAC_ADMIN_REQUIRED`.",
+      "root_causes": [
+        "Пользователь с ролью `developer` пытается повторно включить перешедший в статус `auto_disabled` live-вебхук через `POST /v2/webhooks/{endpoint_id}/enable` после устранения сбоя на приёмнике.",
+        "Разработчик вызывает `POST /v2/webhooks/{endpoint_id}/rotate-secret` для ротации секрета подписи `whsec_` на `live`-вебхуке (вместо отладочного `test`-вебхука).",
+        "Участник с ролью `developer` или `viewer` пытается запустить асинхронное GDPR-удаление данных субъекта (`POST /v2/privacy/deletions`), изменить `allowed_cidrs` на тарифе `Scale`, пригласить новых участников или настроить Google Workspace OAuth / SAML 2.0 / SCIM 2.0."
+      ],
+      "remediation_steps": [
+        "Обратитесь к пользователю с ролью `admin` или `owner`, чтобы он выполнил `POST /v2/webhooks/{endpoint_id}/enable`, ротацию live `whsec_` (активируется 12-часовое окно двойной подписи `v1`/`v0`) либо запустил `POST /v2/privacy/deletions` (исполнение до `72` часов).",
+        "Как только `admin` или `owner` переведёт live-вебхук обратно в активное состояние, `developer` сможет самостоятельно запустить `POST /v2/webhooks/{endpoint_id}/dlq/replay` на планах `Growth` (`7 days`) и `Scale` (`30 days`).",
+        "Для разработки и тестирования новых интеграций используйте `test`-вебхуки и `cp_test_` ключи, где роль `developer` обладает полным набором прав без обращения к администратору; напомним также, что попытка `viewer` получить доступ вернёт `ERR_RBAC_READ_ONLY`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_RBAC_ADMIN_REQUIRED",
+          "http_status": 403,
+          "message": "Admin or owner role is required to enable live webhooks, rotate live secrets, or run privacy deletions.",
+          "request_id": "req_01J9ADMINREQ008"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_RBAC_ROLE_FORBIDDEN",
+      "http_status": 403,
+      "retryable": false,
+      "category": "rbac",
+      "affected_endpoints": [
+        "POST /v2/keys",
+        "POST /v2/keys/{key_id}/rotate",
+        "DELETE /v2/keys/{key_id}"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Текущая роль пользователя запрещает выполнение запрашиваемой операции над ресурсом согласно матрице разрешений RBAC CloudPulse. Самый распространённый сценарий — пользователь с ролью `developer` пытается создать, ротировать или отозвать production-ключ `cp_live_` либо management-ключ `cp_mgmt_`. В интерфейсе и API роль `developer` видит только замаскированный префикс `cp_live_8a3f****` и имеет полный CRUD исключительно для sandbox-ключей `cp_test_` и `test`-вебхуков.",
+      "root_causes": [
+        "Пользователь с ролью `developer` вызывает `POST /v2/keys`, `POST /v2/keys/{key_id}/rotate` или `DELETE /v2/keys/{key_id}` для ключей типа `cp_live_` или `cp_mgmt_`.",
+        "Скрипт автоматизации CI/CD запускается под учётной записью с ролью `developer` и пытается программно выпустить, обновить или отозвать боевой ключ доступа для нового микросервиса.",
+        "Роль `developer` запрашивает действие за рамками разрешённой ей матрицы (например, пытается установить `silence` на алерт дольше допустимых `24h` или модифицировать защищённый ресурс воркспейса)."
+      ],
+      "remediation_steps": [
+        "Для выпуска, плановой ротации (с `grace_period_hours` до `24`/`72`/`168` часов) или экстренного отзыва ключей `cp_live_<32_alnum>` и `cp_mgmt_<32_alnum>` (доступен до `3` на `Growth` и до `20` на `Scale`) привлеките пользователя с ролью `admin` или `owner`.",
+        "Для разработки, staging-сред и интеграционных автотестов создавайте ключи `cp_test_<32_alnum>` — ими роль `developer` управляет полностью самостоятельно с учётом песочничных лимитов (`50 RPS`, `100,000` событий/сутки, хранение `7 days`) и изоляции от production-квоты и `live`-вебхуков.",
+        "Чётко различайте RBAC-коды для роли `developer`: операции над ключами `cp_live_`/`cp_mgmt_` возвращают `ERR_RBAC_ROLE_FORBIDDEN`, попытки вызвать `enable`/`rotate-secret` на live-вебхуке или GDPR-удаление `POST /v2/privacy/deletions` — `ERR_RBAC_ADMIN_REQUIRED`, а попытки изменения биллинга или `spending_cap_usd` — `ERR_RBAC_OWNER_REQUIRED`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_RBAC_ROLE_FORBIDDEN",
+          "http_status": 403,
+          "message": "Role developer is forbidden from creating, rotating, or revoking cp_live_ and cp_mgmt_ keys.",
+          "request_id": "req_01J9ROLEFORB009"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_RBAC_READ_ONLY",
+      "http_status": 403,
+      "retryable": false,
+      "category": "rbac",
+      "affected_endpoints": [
+        "GET /v2/keys",
+        "POST /v2/keys",
+        "POST /v2/webhooks/{endpoint_id}/dlq/replay",
+        "POST /v2/webhooks",
+        "PATCH /v2/webhooks/{endpoint_id}"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Учётная запись назначена с ролью `viewer` (строгий режим только чтения), поэтому любые операции изменения состояния, просмотр API-ключей и запуск операционных действий отклоняются с HTTP `403` `ERR_RBAC_READ_ONLY`. В рамках роли `viewer` разрешено только наблюдение за дашбордами, графиками метрик, статусами алертов и поиском событий, причём все PII-поля автоматически маскируются значением `[REDACTED]`, а тела доставок вебхуков полностью скрыты из соображений безопасности.",
+      "root_causes": [
+        "Пользователь с ролью `viewer` пытается открыть список или просмотреть маскированные префиксы ключей (`GET /v2/keys`), создать песочничный ключ `cp_test_` либо выполнить ротацию существующих ключей.",
+        "Участник с ролью `viewer` пытается запустить `POST /v2/webhooks/{endpoint_id}/dlq/replay`, включить режим `silence` для алерта, изменить фильтры событий на вебхуках, создать дашборд или отредактировать правило оповещения.",
+        "Аналитик с ролью `viewer` инициирует экспорт сырого CSV-дампа событий или пытается скопировать полезную нагрузку доставок вебхуков, что строго запрещено политикой доступа для этой роли."
+      ],
+      "remediation_steps": [
+        "Если сотруднику необходимо видеть маскированные префиксы `cp_live_8a3f****`, управлять `cp_test_` ключами и `test`-вебхуками, редактировать фильтры/дашборды/алерты, ставить `silence` до `24h` или запускать `dlq/replay`, попросите `admin` или `owner` повысить его роль до `developer`.",
+        "Если требуются права на управление участниками, выпуск и ротацию `cp_live_` и `cp_mgmt_` ключей, настройку `allowed_cidrs`, а также повторное включение отключённых live-вебхуков, назначьте пользователю роль `admin`.",
+        "Оставляйте роль `viewer` для наблюдателей, аудиторов и бизнес-аналитиков, которым достаточно безопасного read-only мониторинга с автоматическим скрытием PII (`[REDACTED]`) и тел вебхуков."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_RBAC_READ_ONLY",
+          "http_status": 403,
+          "message": "Role viewer is read-only and cannot view keys, replay DLQ, silence alerts, or export CSV.",
+          "request_id": "req_01J9READONLY010"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_PLAN_FEATURE_RESTRICTED",
+      "http_status": 403,
+      "retryable": false,
+      "category": "plan_entitlements",
+      "affected_endpoints": [
+        "POST /v2/keys",
+        "POST /v2/webhooks/{endpoint_id}/dlq/replay",
+        "/v2/billing/spending-cap"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth"
+      ],
+      "summary": "Запрошенная функция платформы CloudPulse не включена в текущий тарифный план воркспейса (`Starter` или `Growth`). В отличие от географического ограничения `ERR_REGION_NOT_ALLOWED`, код `ERR_PLAN_FEATURE_RESTRICTED` относится к функциональным модулям тарифа: management-ключам `cp_mgmt_`, потолку расходов `spending_cap_usd`, буферу `grace_buffer_enabled`, очереди DLQ вебхуков, `allowed_cidrs`, mTLS со статическими IP, SSO/SCIM 2.0 и долгосрочному архиву `Cold Archive`.",
+      "root_causes": [
+        "На тарифе `Starter` (`$49/мес`) предпринята попытка выпустить ключ `cp_mgmt_` (`0` на `Starter`, до `3` на `Growth`, до `20` на `Scale`), задать `spending_cap_usd`, подключить Google Workspace OAuth/SAML 2.0 или вызвать `POST /v2/webhooks/{endpoint_id}/dlq/replay` (DLQ доступен только с `Growth` — `7 days` и `Scale` — `30 days`).",
+        "На тарифе `Starter` или `Growth` (`$249/мес`) запрошены эксклюзивные функции `Scale`: список `allowed_cidrs` на ключах, 10% буфер `grace_buffer_enabled`, mTLS со статическими IP `185.220.44.12/32` и `185.220.44.13/32`, провижининг SCIM 2.0 или аддон Cold Archive `365 days` (`$150/мес`).",
+        "На тарифе `Growth` не подключён платный аддон SAML 2.0 (`$75/мес`), при этом отправлен запрос настройки SAML-интеграции."
+      ],
+      "remediation_steps": [
+        "Сверьте требуемую функциональность с матрицей планов `Starter`, `Growth` и `Scale` и при необходимости попросите единственного `owner` воркспейса выполнить апгрейд (попытка смены тарифа от `admin` вернёт `ERR_RBAC_OWNER_REQUIRED`).",
+        "На тарифе `Starter`, где DLQ отсутствует, обеспечьте устойчивый приём вебхуков и резервное хранение на собственной стороне или перейдите на `Growth` (`7 days` DLQ).",
+        "Уберите параметры уровня `Scale` (`allowed_cidrs`, `grace_buffer_enabled`) из автоматических скриптов деплоя до перехода на `Scale` и проверьте лимит ключей (`5` на `Starter`, `25` на `Growth`, `100` на `Scale`)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_PLAN_FEATURE_RESTRICTED",
+          "http_status": 403,
+          "message": "Requested feature is not included in the current Starter or Growth plan.",
+          "request_id": "req_01J9PLANREST011"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_REGION_NOT_ALLOWED",
+      "http_status": 403,
+      "retryable": false,
+      "category": "regional_residency",
+      "affected_endpoints": [
+        "https://eu-central.api.cloudpulse.io/v2/*"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Запрос направлен на региональный эндпоинт резидентности данных ЕС `https://eu-central.api.cloudpulse.io` (`eu-central`), однако тариф или региональная конфигурация воркспейса не допускает обработку в этом регионе. Региональная резидентность `eu-central` поддерживается исключительно на тарифе `Scale` (`$899/мес` или `$749/мес` при годовой оплате), тогда как основной глобальный эндпоинт `https://api.cloudpulse.io` (`us-east`) открыт для всех планов (`Starter`, `Growth`, `Scale`).",
+      "root_causes": [
+        "Воркспейс на тарифе `Starter` (`$49/мес`, либо `$39/мес` при годовой оплате) или `Growth` (`$249/мес`, либо `$199/мес` при годовой) пытается отправлять события, метрики или команды управления через `https://eu-central.api.cloudpulse.io`, что сразу возвращает HTTP `403` `ERR_REGION_NOT_ALLOWED`.",
+        "Воркспейс на тарифе `Scale` создан с привязкой к региону `us-east`, но в конфигурации приложения ошибочно указан URL `eu-central` (либо ключи из `us-east` применяются против европейского хоста).",
+        "В параметрах инициализации официального SDK (`cloudpulse-sdk >= 2.4.0`, `@cloudpulse/node >= 3.2.0` или `cloudpulse-go/v2 >= v2.1.0`) задан европейский `base_url` без проверки тарифа и региона среды."
+      ],
+      "remediation_steps": [
+        "Для воркспейсов на тарифах `Starter` и `Growth` (а также для `Scale`-воркспейсов, размещённых в `us-east`) измените базовый URL API в HTTP-клиенте и SDK на `https://api.cloudpulse.io`.",
+        "Если компании по требованиям локализации данных в пределах ЕС необходим именно `https://eu-central.api.cloudpulse.io`, попросите единственного `owner` перевести воркспейс на тариф `Scale` (попытка `admin` сменить план вернёт `ERR_RBAC_OWNER_REQUIRED`) и включить резидентность `eu-central`.",
+        "После смены региона убедитесь, что используются ключи, выпущенные именно в целевом региональном воркспейсе, а настройки брандмауэра учитывают статические egress IP `185.220.44.12/32` и `185.220.44.13/32`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_REGION_NOT_ALLOWED",
+          "http_status": 403,
+          "message": "EU regional residency endpoint eu-central requires Scale plan and matching workspace region.",
+          "request_id": "req_01J9REGIONERR012"
+        }
+      }
+    }
+  ]
+}

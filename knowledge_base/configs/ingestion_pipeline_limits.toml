@@ -1,0 +1,103 @@
+[event_envelope_validation]
+single_event_endpoint = "POST /v2/events"
+batch_events_endpoint = "POST /v2/events/batch"
+metrics_ingest_endpoint = "POST /v2/metrics/ingest"
+required_auth_header = "Authorization: Bearer <key>"
+rejected_legacy_header = "X-API-Key"
+max_properties_nesting_depth = 16
+starter_max_event_payload_kb = 64
+growth_max_event_payload_kb = 256
+scale_max_event_payload_kb = 1024
+schema_error_code = "ERR_SCHEMA_VALIDATION_FAILED"
+payload_error_code = "ERR_PAYLOAD_TOO_LARGE"
+auth_error_code = "ERR_AUTH_HEADER_INVALID"
+violation_error_code = "ERR_SCHEMA_VALIDATION_FAILED"
+description = """
+Правила первичной валидации HTTP-конверта, авторизации и JSON-схемы при приёме событий и метрик через POST /v2/events, POST /v2/events/batch и POST /v2/metrics/ingest. Каждый запрос к API v2 обязан передаваться по HTTPS с заголовком Authorization: Bearer <key> и валидным ключом cp_live_<32_alnum> (потребляет месячную квоту и запускает live-вебхуки) или cp_test_<32_alnum> (песочница 50 RPS, 100,000 событий в сутки, без расхода платной квоты; ключи cp_mgmt_ предназначены только для управления). Максимально допустимая глубина вложенности JSON-объекта properties составляет 16 уровней, а предельный размер одного события ограничен 64 KB на Starter, 256 KB на Growth и 1 MB (1,024 KB) на Scale.
+"""
+enforcement_notes = """
+При использовании устаревшего заголовка X-API-Key вместо Authorization: Bearer шлюз немедленно отклоняет запрос с HTTP 401 ERR_AUTH_HEADER_INVALID. Передача секрета вебхука whsec_ в качестве Bearer-токена возвращает HTTP 401 ERR_AUTH_WRONG_TOKEN_TYPE, отозванный ключ после истечения grace_period_hours или экстренного отзыва (15 секунд) даёт HTTP 401 ERR_AUTH_KEY_REVOKED, а нарушение allowed_cidrs на Scale — HTTP 403 ERR_AUTH_IP_NOT_ALLOWED. Превышение размера события блокируется с HTTP 413 ERR_PAYLOAD_TOO_LARGE, а превышение 16 уровней вложенности properties или невалидные типы полей — с HTTP 422 ERR_SCHEMA_VALIDATION_FAILED.
+"""
+
+[batch_partial_success]
+endpoint = "POST /v2/events/batch"
+partial_success_http_status = 207
+partial_success_status_text = "207 Multi-Status"
+partial_error_array_field = "errors[]"
+starter_max_batch_events = 100
+starter_max_batch_kb = 512
+growth_max_batch_events = 500
+growth_max_batch_mb = 4
+scale_max_batch_events = 1000
+scale_max_batch_mb = 10
+batch_count_error_code = "ERR_BATCH_COUNT_EXCEEDED"
+payload_error_code = "ERR_PAYLOAD_TOO_LARGE"
+violation_error_code = "ERR_BATCH_COUNT_EXCEEDED"
+description = """
+Спецификация пакетного приёма событий на эндпоинте POST /v2/events/batch с поддержкой частичного успеха HTTP 207 Multi-Status. Лимиты одного пакета зависят от тарифа: Starter принимает до 100 событий и 512 KB, Growth — до 500 событий и 4 MB, а Scale — до 1,000 событий и 10 MB. Если внутри валидного по общему размеру батча часть элементов прошла проверку, а отдельные события нарушают схему JSON (более 16 уровней вложенности properties) или временное окно (-72h..+15m), конвейер применяет частичное сохранение и фиксирует ответ под переданным Idempotency-Key (24h).
+"""
+enforcement_notes = """
+При частичном приёме API возвращает код HTTP 207 Multi-Status: все корректные события записываются в конвейер и расходуют квоту (для cp_live_), а отклонённые элементы перечисляются в массиве errors[] с указанием индекса и кода ошибки (ERR_SCHEMA_VALIDATION_FAILED или ERR_TIMESTAMP_OUT_OF_RANGE). Повторно отправлять нужно только исправленные отклонённые элементы с новым Idempotency-Key во избежание 409 ERR_IDEMPOTENCY_CONFLICT. Превышение байтов всего пакета (512 KB, 4 MB или 10 MB) отклоняет батч целиком с HTTP 413 ERR_PAYLOAD_TOO_LARGE, а превышение числа элементов сверх 100, 500 или 1,000 — с HTTP 422 ERR_BATCH_COUNT_EXCEEDED.
+"""
+
+[timestamp_window_policy]
+max_past_hours = 72
+max_future_minutes = 15
+allowed_window = "-72h to +15m"
+applies_to_endpoints = ["POST /v2/events", "POST /v2/events/batch"]
+http_status = 422
+violation_error_code = "ERR_TIMESTAMP_OUT_OF_RANGE"
+description = """
+Политика допустимого временного окна для поля timestamp входящих событий на маршрутах POST /v2/events и POST /v2/events/batch. Чтобы защитить партиционирование хранилища, агрегацию метрик и расчёт сроков хранения событий (14 days на Starter, 60 days на Growth, 180 days на Scale плюс опция 365 days Cold Archive за $150/мес, а также 7 days для песочницы cp_test_), CloudPulse принимает события с меткой времени не старше 72 часов в прошлом (-72h) и не дальше 15 минут в будущем (+15m) относительно текущего времени сервера UTC. Не путать с окном ±300s (ERR_WEBHOOK_TIMESTAMP_SKEW) для заголовка X-CloudPulse-Timestamp при проверке входящих вебхуков.
+"""
+enforcement_notes = """
+Любое событие с timestamp старше -72h или опережающим текущее время сервера более чем на +15m отклоняется на этапе валидации с HTTP 422 ERR_TIMESTAMP_OUT_OF_RANGE. Внутри пакетного запроса POST /v2/events/batch просроченная или ушедшая в будущее запись не блокирует остальные валидные элементы: она попадает в массив errors[] с кодом ERR_TIMESTAMP_OUT_OF_RANGE, а сам батч возвращается со статусом HTTP 207 Multi-Status. Клиентские серверы обязаны поддерживать синхронизацию NTP, а устаревшие события старше -72h не принимаются ни на us-east, ни на eu-central.
+"""
+
+[idempotency_store]
+header_name = "Idempotency-Key"
+ttl_hours = 24
+payload_digest_algorithm = "SHA-256"
+conflict_http_status = 409
+applies_to_endpoints = ["POST /v2/events", "POST /v2/events/batch"]
+violation_error_code = "ERR_IDEMPOTENCY_CONFLICT"
+description = """
+Механизм дедупликации повторных клиентских запросов при сетевых обрывах, таймаутах и временных кодах HTTP 429 (ERR_RATE_LIMIT_RPS) или HTTP 503 (ERR_INGEST_QUEUE_BACKPRESSURE) на базе заголовка Idempotency-Key. Хранилище ключей идемпотентности удерживает ключ вместе с криптографическим отпечатком SHA-256 исходного тела запроса ровно 24h в рамках воркспейса для маршрутов POST /v2/events и POST /v2/events/batch. При безопасном ретрае с идентичным байтовым телом сервер возвращает исходный результат без повторного списания месячной квоты событий (cp_live_) и без повторной постановки live- или test-вебхуков. Для получателей вебхуков аналогичную роль играет неизменный заголовок X-CloudPulse-Event-Id (evt_<ulid>).
+"""
+enforcement_notes = """
+Если клиент или официальный SDK (cloudpulse-sdk >= 2.4.0, @cloudpulse/node >= 3.2.0, cloudpulse-go/v2 >= v2.1.0) повторно отправляет тот же заголовок Idempotency-Key в течение окна 24h, но с изменённым телом запроса (отличается контрольная сумма SHA-256), API немедленно блокирует операцию с HTTP 409 ERR_IDEMPOTENCY_CONFLICT. По истечении 24h запись из хранилища идемпотентности удаляется, и ключ можно использовать повторно без конфликта. Ошибки ERR_IDEMPOTENCY_CONFLICT обычно возникают при изменении порядка JSON-полей, обновлении timestamp события, добавлении полей в properties (глубина до 16 уровней) или повторной сериализации данных при ручных ретраях вместо переотправки исходного буфера байтов.
+"""
+
+[backpressure_and_throttling]
+overload_http_status = 503
+rate_limit_http_status = 429
+past_due_http_status = 402
+retry_after_header = "Retry-After"
+backpressure_error_code = "ERR_INGEST_QUEUE_BACKPRESSURE"
+rate_limit_error_code = "ERR_RATE_LIMIT_RPS"
+past_due_error_code = "ERR_BILLING_PAYMENT_PAST_DUE"
+related_incident_id = "INC-2026-009"
+violation_error_code = "ERR_INGEST_QUEUE_BACKPRESSURE"
+description = """
+Защитный механизм управления обратной нагрузкой (backpressure) и деградации очереди приёма событий на уровне платформы CloudPulse. В штатном режиме скорость клиента контролируется тарифными квотами RPS (HTTP 429 ERR_RATE_LIMIT_RPS для ключей cp_live_ или 50 RPS для cp_test_, а при исчерпании месячного или суточного объёма — ERR_QUOTA_HARD_LIMIT_EXCEEDED, ERR_QUOTA_SPENDING_CAP_REACHED или ERR_SANDBOX_DAILY_CAP). При пиковой перегрузке внутренних очередей конвейера (как во время инцидента INC-2026-009 от 2026-08-19 в регионе eu-central с задержкой 42 минуты и длительностью 54 минуты) API применяет мягкий сброс нагрузки через статус 503 Service Unavailable.
+"""
+enforcement_notes = """
+При срабатывании защиты от перегрузки очереди API возвращает HTTP 503 ERR_INGEST_QUEUE_BACKPRESSURE с обязательным заголовком Retry-After, задающим минимальную паузу в секундах до повтора. Клиентские SDK обязаны удерживать пакеты в кольцевом буфере (ring buffer), сохранять неизменный Idempotency-Key (TTL 24h) и соблюдать задержку Retry-After. Напротив, при 15+ днях просрочки оплаты биллинг останавливает приём с HTTP 402 ERR_BILLING_PAYMENT_PAST_DUE — такие запросы нельзя ретраить до оплаты ролью owner (разблокировка за 60s), а по инцидентам уровня INC-2026-009 в eu-central для тарифа Scale SLA-кредиты применяются автоматически (заявки по другим случаям подаются за 15 business days).
+"""
+
+[legacy_v1_deprecation]
+legacy_endpoint = "POST /v1/track"
+deprecated_since = "2026-06-01"
+new_workspace_cutoff_date = "2026-09-01"
+full_sunset_date = "2027-01-15"
+deprecation_header = "Deprecation: true"
+sunset_header = "Sunset: Fri, 15 Jan 2027 00:00:00 GMT"
+disabled_http_status = 410
+replacement_endpoints = ["POST /v2/events", "POST /v2/events/batch"]
+violation_error_code = "ERR_LEGACY_V1_DISABLED"
+description = """
+График поэтапного вывода из эксплуатации устаревшего маршрута приёма событий POST /v1/track и обязательной миграции клиентских интеграций на API v2. Эндпоинт POST /v1/track официально помечен как deprecated с 2026-06-01, а полное отключение (sunset) назначено на 2027-01-15. В качестве целевой замены используются маршруты POST /v2/events (одиночное событие) и POST /v2/events/batch (пакетная отправка до 100/500/1,000 событий с поддержкой ответа 207 Multi-Status, заголовка Idempotency-Key и вложенности properties до 16 уровней) на узле https://api.cloudpulse.io или https://eu-central.api.cloudpulse.io для Scale.
+"""
+enforcement_notes = """
+Воркспейсы, созданные после 2026-09-01, при любом обращении к POST /v1/track сразу получают HTTP 410 ERR_LEGACY_V1_DISABLED. Воркспейсы, созданные до 2026-09-01, продолжают обслуживаться до даты sunset с возвратом заголовков Deprecation: true и Sunset: Fri, 15 Jan 2027 00:00:00 GMT в каждом ответе, после чего 2027-01-15 маршрут полностью отключится с кодом 410 ERR_LEGACY_V1_DISABLED для всех аккаунтов. При миграции на API v2 необходимо обновить официальный SDK (cloudpulse-sdk >= 2.4.0, @cloudpulse/node >= 3.2.0 или cloudpulse-go/v2 >= v2.1.0), заменить заголовок X-API-Key на Authorization: Bearer <key> и проверить окно timestamp (-72h..+15m).
+"""

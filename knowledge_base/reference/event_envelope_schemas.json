@@ -1,0 +1,349 @@
+{
+  "catalog_metadata": {
+    "catalog_id": "event_envelope_schemas",
+    "version": "2.0.0",
+    "product": "CloudPulse",
+    "api_version": "v2",
+    "language": "ru",
+    "entry_count": 3,
+    "scope": "Canonical JSON schemas, headers, plan limits, and validation pitfalls for CloudPulse ingestion and privacy deletion endpoints",
+    "last_updated": "2026-10-15"
+  },
+  "entries": [
+    {
+      "schema_id": "standard_business_event_v2",
+      "endpoint": [
+        "POST /v2/events",
+        "POST /v2/events/batch"
+      ],
+      "required_headers": {
+        "Authorization": "Bearer <cp_live_32_alnum | cp_test_32_alnum>",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "Optional UUID/ULID string; retained 24h with SHA-256 body hash check"
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "event_name",
+          "timestamp"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "user_id"
+            ]
+          },
+          {
+            "required": [
+              "anonymous_id"
+            ]
+          }
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "pattern": "^evt_[0-9A-Za-z]{26}$"
+          },
+          "event_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "anonymous_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "properties": {
+            "type": "object",
+            "maxDepth": 16
+          },
+          "context": {
+            "type": "object"
+          }
+        },
+        "batch_wrapper": {
+          "endpoint": "POST /v2/events/batch",
+          "required": [
+            "events"
+          ],
+          "properties": {
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#standard_business_event_v2"
+              }
+            }
+          }
+        }
+      },
+      "limits_by_plan": {
+        "Starter": {
+          "single_event_max_bytes": "64 KB",
+          "batch_max_events": 100,
+          "batch_max_bytes": "512 KB",
+          "rps_live": "100 sustained / 150 burst (10s)",
+          "retention_events": "14 days"
+        },
+        "Growth": {
+          "single_event_max_bytes": "256 KB",
+          "batch_max_events": 500,
+          "batch_max_bytes": "4 MB",
+          "rps_live": "1,000 sustained / 1,500 burst (10s)",
+          "retention_events": "60 days"
+        },
+        "Scale": {
+          "single_event_max_bytes": "1 MB (1,024 KB)",
+          "batch_max_events": 1000,
+          "batch_max_bytes": "10 MB",
+          "rps_live": "5,000 sustained / 10,000 burst (10s)",
+          "retention_events": "180 days (+365 days Cold Archive $150/мес)"
+        }
+      },
+      "field_descriptions_ru": {
+        "event_id": "Необязательный клиентский идентификатор события формата `evt_<ulid>` для сквозной трассировки между ingestion и исходящими вебхуками.",
+        "event_name": "Обязательное строковое имя бизнес-события в формате snake_case или dot.notation (например, `checkout.completed` или `subscription.upgraded`).",
+        "timestamp": "Обязательная метка времени события в ISO-8601 UTC; должна попадать в допустимое окно от `-72h` в прошлое до `+15m` в будущее относительно серверного времени.",
+        "user_id / anonymous_id": "Обязателен хотя бы один идентификатор субъекта события (используется для связывания сессий, GDPR-удалений и маскирования PII как `[REDACTED]` для роли `viewer`).",
+        "properties": "Произвольный JSON-объект с бизнес-атрибутами; максимальная глубина вложенности строго ограничена `16` уровнями.",
+        "context": "Необязательный объект с техническим контекстом запроса (версия клиента, локаль, среда выполнения) в пределах общего лимита размера события.",
+        "batch_wrapper": "Для `POST /v2/events/batch` события передаются массивом `events[]`; при частичной ошибке отдельных элементов возвращается HTTP `207 Multi-Status` с перечнем отклонённых записей в `errors[]`."
+      },
+      "example_payload": {
+        "event_id": "evt_01J9BIZ0000000000000000001",
+        "event_name": "subscription.upgraded",
+        "timestamp": "2026-10-15T10:15:30Z",
+        "user_id": "usr_49201",
+        "properties": {
+          "from_plan": "Starter",
+          "to_plan": "Growth",
+          "billing_cycle": "annual"
+        }
+      },
+      "common_validation_pitfalls": [
+        "Передача устаревшего заголовка `X-API-Key` вместо `Authorization: Bearer <key>` отклоняется с HTTP `401` `ERR_AUTH_HEADER_INVALID`, а вызов `POST /v1/track` на воркспейсах после `2026-09-01` даёт HTTP `410` `ERR_LEGACY_V1_DISABLED`.",
+        "Глубина объекта `properties` свыше `16` уровней либо отсутствие `user_id`/`anonymous_id` возвращает HTTP `422` `ERR_SCHEMA_VALIDATION_FAILED`, а выход `timestamp` за `-72h`..`+15m` — HTTP `422` `ERR_TIMESTAMP_OUT_OF_RANGE`.",
+        "Превышение размера события (`64 KB`/`256 KB`/`1 MB`) или батча (`512 KB`/`4 MB`/`10 MB`) приводит к HTTP `413` `ERR_PAYLOAD_TOO_LARGE`, а превышение длины массива (`100`/`500`/`1,000`) — к HTTP `422` `ERR_BATCH_COUNT_EXCEEDED`.",
+        "Повторный вызов с тем же `Idempotency-Key` в окне `24h`, но изменённым SHA-256 телом запроса возвращает конфликт HTTP `409` `ERR_IDEMPOTENCY_CONFLICT`."
+      ]
+    },
+    {
+      "schema_id": "metric_timeseries_batch_v2",
+      "endpoint": [
+        "POST /v2/metrics/ingest"
+      ],
+      "required_headers": {
+        "Authorization": "Bearer <cp_live_32_alnum | cp_test_32_alnum>",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "Optional UUID/ULID string; retained 24h with SHA-256 body hash check"
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "series"
+        ],
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "metric_name",
+                "metric_type",
+                "points"
+              ],
+              "properties": {
+                "metric_name": {
+                  "type": "string"
+                },
+                "metric_type": {
+                  "type": "string",
+                  "enum": [
+                    "gauge",
+                    "counter",
+                    "histogram"
+                  ]
+                },
+                "labels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "timestamp",
+                      "value"
+                    ],
+                    "properties": {
+                      "timestamp": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "limits_by_plan": {
+        "Starter": {
+          "active_series_included": 50,
+          "extra_series": "Not available",
+          "raw_retention": "7 days",
+          "rollup_1m_retention": "30 days",
+          "batch_max_bytes": "512 KB"
+        },
+        "Growth": {
+          "active_series_included": 500,
+          "extra_series": "Up to 2,000 ($15/мес per 100 series)",
+          "raw_retention": "30 days",
+          "rollup_1m_retention": "180 days",
+          "batch_max_bytes": "4 MB"
+        },
+        "Scale": {
+          "active_series_included": 5000,
+          "extra_series": "Up to 50,000 ($10/мес per 100 series)",
+          "raw_retention": "90 days",
+          "rollup_1m_retention": "400 days",
+          "batch_max_bytes": "10 MB"
+        }
+      },
+      "field_descriptions_ru": {
+        "series": "Массив объектов временных рядов custom metrics; каждая уникальная комбинация `metric_name` и набора строковых тегов `labels` образует отдельный активный ряд в биллинговой квоте кардинальности вашего воркспейса.",
+        "metric_name": "Каноническое имя измеряемого показателя (например, `api.request_duration_ms` или `queue.depth`), на основании которого строятся графики дашбордов и срабатывают пороговые правила алертов.",
+        "metric_type": "Модель агрегации метрики: строго одно из трёх поддерживаемых значений — `gauge`, `counter` или `histogram`.",
+        "labels": "Плоская карта строковых тегов низкой кардинальности (`region`, `service`, `http_status`), позволяющая группировать и фильтровать ряды без неконтролируемого роста числа уникальных серий.",
+        "points": "Непустой массив точек наблюдения `{timestamp, value}`, где `timestamp` в ISO-8601 UTC обязан попадать в коридор `-72h`..`+15m`, а `value` передаётся числом (integer или float)."
+      },
+      "example_payload": {
+        "series": [
+          {
+            "metric_name": "api.request_duration_ms",
+            "metric_type": "histogram",
+            "labels": {
+              "service": "billing",
+              "region": "eu-central"
+            },
+            "points": [
+              {
+                "timestamp": "2026-10-15T10:15:00Z",
+                "value": 42.5
+              }
+            ]
+          }
+        ]
+      },
+      "common_validation_pitfalls": [
+        "Передача высококардинальных идентификаторов (`user_id`, `request_id`, `trace_id`, сырых URL с query-строкой) внутри `labels` быстро исчерпывает лимит активных серий и вызывает HTTP `422` `ERR_METRIC_CARDINALITY_LIMIT` (`50` на `Starter`, `500` до `2,000` на `Growth` по `$15/мес` за `100`, `5,000` до `50,000` на `Scale` по `$10/мес` за `100`).",
+        "Отправка точек `points[]` старше `-72h` или с опережением серверных часов более `+15m` отклоняется с HTTP `422` `ERR_TIMESTAMP_OUT_OF_RANGE`.",
+        "При использовании sandbox-ключа `cp_test_` действуют лимиты песочницы `50 RPS`, `100,000` событий/сутки и хранение `7 days` вместо длительности хранения `raw` (`7/30/90 days`) и `1m rollup` (`30/180/400 days`) для `cp_live_`.",
+        "Превышение байтового лимита запроса (`512 KB`/`4 MB`/`10 MB`) приводит к `413` `ERR_PAYLOAD_TOO_LARGE`, а неверные типы в `points` — к `422` `ERR_SCHEMA_VALIDATION_FAILED`."
+      ]
+    },
+    {
+      "schema_id": "privacy_deletion_request_v2",
+      "endpoint": [
+        "POST /v2/privacy/deletions"
+      ],
+      "required_headers": {
+        "Authorization": "Bearer <cp_mgmt_32_alnum | cp_live_32_alnum (admin/owner scoped)>",
+        "Content-Type": "application/json",
+        "Idempotency-Key": "Optional UUID/ULID string; retained 24h with SHA-256 body hash check"
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "reason"
+        ],
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "user_id",
+              "anonymous_id"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "gdpr_erasure",
+              "user_request",
+              "retention_override"
+            ]
+          },
+          "delete_before_timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": false
+          },
+          "callback_webhook_id": {
+            "type": "string"
+          }
+        }
+      },
+      "limits_by_plan": {
+        "Starter": {
+          "execution_sla": "Async up to 72 hours",
+          "event_retention_scope": "14 days",
+          "role_required": "admin or owner"
+        },
+        "Growth": {
+          "execution_sla": "Async up to 72 hours",
+          "event_retention_scope": "60 days",
+          "role_required": "admin or owner"
+        },
+        "Scale": {
+          "execution_sla": "Async up to 72 hours",
+          "event_retention_scope": "180 days (or 365 days Cold Archive)",
+          "role_required": "admin or owner"
+        }
+      },
+      "field_descriptions_ru": {
+        "subject_type": "Тип идентификатора субъекта персональных данных для GDPR-стирания: поддерживаются строго значения `user_id` или `anonymous_id`.",
+        "subject_id": "Непустой строковый идентификатор субъекта, все сохранённые события которого удаляются из активного хранилища асинхронно в срок до `72` часов с момента принятия заявки платформой.",
+        "reason": "Категория нормативного основания заявки на удаление: `gdpr_erasure`, `user_request` или `retention_override` (действие фиксируется в audit logs воркспейса со сроком хранения `7`/`90`/`365 days`).",
+        "delete_before_timestamp": "Необязательная отсечка времени в ISO-8601 UTC, ограничивающая удаление событиями до указанного момента в пределах срока хранения плана (`14 days` `Starter`, `60 days` `Growth`, `180 days` или `365 days` Cold Archive `Scale`).",
+        "dry_run": "При `true` возвращает оценку числа затрагиваемых записей без фактического стирания данных; при `false` запускает необратимую асинхронную задачу.",
+        "callback_webhook_id": "Необязательный идентификатор настроенного вебхука воркспейса для уведомления о завершении фоновой очистки."
+      },
+      "example_payload": {
+        "subject_type": "user_id",
+        "subject_id": "usr_49201",
+        "reason": "gdpr_erasure",
+        "delete_before_timestamp": "2026-10-15T00:00:00Z",
+        "dry_run": false
+      },
+      "common_validation_pitfalls": [
+        "Вызов `POST /v2/privacy/deletions` от имени роли `developer` или `viewer` отклоняется с HTTP `403` `ERR_RBAC_ADMIN_REQUIRED`, так как GDPR-удаление доступно только ролям `admin` и `owner`.",
+        "Использование sandbox-ключа `cp_test_` для обращения к эндпоинту удаления данных возвращает HTTP `403` `ERR_KEY_SCOPE_INSUFFICIENT`; применяйте ключ `cp_mgmt_` (на `Growth`/`Scale`) или `cp_live_` с административными scope.",
+        "Исполнение заявки занимает до `72` часов асинхронно; в поиске событий для роли `viewer` любые PII-поля всегда отображаются строго в замаскированном виде `[REDACTED]`.",
+        "Передача пустого `subject_id` или недопустимого значения `reason` возвращает HTTP `422` `ERR_SCHEMA_VALIDATION_FAILED`, а изменение payload при том же `Idempotency-Key` в окне `24h` — HTTP `409` `ERR_IDEMPOTENCY_CONFLICT`."
+      ]
+    }
+  ]
+}

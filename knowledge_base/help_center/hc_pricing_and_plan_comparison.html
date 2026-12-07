@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Сравнение тарифов CloudPulse Starter, Growth и Scale: цены, квоты событий, RPS, метрики, сроки хранения и аддоны.">
+<title>Сравнение тарифов CloudPulse: Starter, Growth и Scale — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 не поддерживают /v1/track (sunset 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>Сравнение тарифов</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#overview">Обзор тарифов</a></li><li><a href="#matrix">Таблица сравнения</a></li><li><a href="#events-rps">Квоты и RPS</a></li><li><a href="#metrics">Метрики</a></li><li><a href="#retention-addons">Хранение и аддоны</a></li><li><a href="#plan-changes">Смена тарифа</a></li></ul></div>
+<div class="sidebar-promo"><p>Изоляция eu-central и SLA 99.95% доступны на Scale.</p><a href="hc_sla_uptime_and_credits.html">Условия SLA</a></div>
+</aside>
+<article class="hc-article">
+<h1>Сравнение тарифных планов CloudPulse: Starter, Growth и Scale</h1>
+<div class="article-meta"><span>Категория: Биллинг и квоты</span> | <span>Обновлено: 2026-11-15</span> | <span>API v2</span></div>
+
+<section id="overview">
+<h2>1. Обзор тарифной сетки и моделей биллинга</h2>
+<p>Платформа CloudPulse предлагает три прозрачных тарифных плана для B2B-команд: <code>Starter</code>, <code>Growth</code> и <code>Scale</code>. Каждый тариф включает базовый пакет бизнес-событий, временных рядов кастомных метрик, активных вебхуков, рабочих мест команды и гарантированные лимиты пропускной способности API v2. При оплате сразу за 12 месяцев действует скидка на ежемесячную базу.</p>
+<ul>
+<li><strong>Starter — $49/мес</strong> (или <strong>$39/мес</strong> при годовой оплате): рассчитан на небольшие инженерные команды и пилотные интеграции. Главная особенность плана — жёсткий лимит квоты (hard limit) на уровне <code>1,000,000</code> событий в месяц без автоматического перерасхода.</li>
+<li><strong>Growth — $249/мес</strong> (или <strong>$199/мес</strong> при годовой оплате): оптимален для растущих SaaS-продуктов с живым трафиком. Включает <code>15,000,000</code> событий, модель Pay-As-You-Go overage, настройку потолка расходов <code>spending_cap_usd</code>, Dead Letter Queue (DLQ) для вебхуков на <code>7 days</code>, до <code>3</code> ключей <code>cp_mgmt_</code>, Google Workspace OAuth и приоритетную поддержку 24/5 с SLA <code>99.9%</code>.</li>
+<li><strong>Scale — $899/мес</strong> (или <strong>$749/мес</strong> при годовой оплате): создан для высоконагруженных систем и распределённых организаций. Предоставляет <code>100,000,000</code> событий, минимальную цену оверэйджа, аварийный 10% буфер <code>grace_buffer_enabled</code>, региональный кластер <code>eu-central</code>, mTLS и статические egress IP, ограничение ключей по <code>allowed_cidrs</code>, SAML 2.0 + SCIM 2.0 и SLA <code>99.95%</code>.</li>
+</ul>
+<p>Изменять тарифный план, переключать период биллинга, редактировать платёжные реквизиты и управлять аддонами в воркспейсе может только пользователь в роли <code>owner</code>. Попытка пользователя в роли <code>admin</code> или <code>developer</code> выполнить смену тарифа отклоняется сервером с кодом HTTP <code>403</code> <code>ERR_RBAC_OWNER_REQUIRED</code>.</p>
+</section>
+
+<section id="matrix">
+<h2>2. Полная матрица сравнения тарифов</h2>
+<p>Ниже приведены канонические лимиты, параметры доставки вебхуков, политики хранения данных и квоты доступа для всех планов CloudPulse по состоянию на API v2.</p>
+<table>
+<thead>
+<tr><th>Параметр</th><th>Starter</th><th>Growth</th><th>Scale</th></tr>
+</thead>
+<tbody>
+<tr><td>Цена (мес / при годовой оплате)</td><td>$49/мес ($39/мес)</td><td>$249/мес ($199/мес)</td><td>$899/мес ($749/мес)</td></tr>
+<tr><td>Включено событий в месяц</td><td>1,000,000 (hard limit)</td><td>15,000,000</td><td>100,000,000</td></tr>
+<tr><td>Оверэйдж за 1,000,000 событий</td><td>Недоступен (HTTP 429)</td><td>$18 (шаг 100,000 = $1.80)</td><td>$11 (шаг 100,000 = $1.10)</td></tr>
+<tr><td>Потолок расходов (spending_cap_usd)</td><td>Неприменимо</td><td>Настраивается owner</td><td>Настраивается owner + 10% буфер</td></tr>
+<tr><td>Кастомные метрики (ряды)</td><td>50 (без докупки)</td><td>500 (до 2,000; +100 за $15/мес)</td><td>5,000 (до 50,000; +100 за $10/мес)</td></tr>
+<tr><td>Live RPS (sustained / 10s burst)</td><td>100 / 150 RPS</td><td>1,000 / 1,500 RPS</td><td>5,000 / 10,000 RPS</td></tr>
+<tr><td>Payload события и batch-лимиты</td><td>64 KB; 100 / 512 KB</td><td>256 KB; 500 / 4 MB</td><td>1 MB; 1,000 / 10 MB</td></tr>
+<tr><td>Хранение событий</td><td>14 days</td><td>60 days</td><td>180 days (+365d аддон $150/мес)</td></tr>
+<tr><td>Хранение метрик (raw / 1m rollup)</td><td>7 days / 30 days</td><td>30 days / 180 days</td><td>90 days / 400 days</td></tr>
+<tr><td>Хранение аудит-логов</td><td>7 days</td><td>90 days</td><td>365 days</td></tr>
+<tr><td>Активные вебхуки и таймаут</td><td>3 эндпоинта; 5s</td><td>20 эндпоинтов; 10s</td><td>100 эндпоинтов; 15s</td></tr>
+<tr><td>Ретраи вебхуков и auto-disable</td><td>5 за 2h; 25 ошибок</td><td>8 за 24h; 50 ошибок</td><td>12 за 72h; 100 ошибок</td></tr>
+<tr><td>Хранение DLQ вебхуков</td><td>Нет</td><td>7 days</td><td>30 days</td></tr>
+<tr><td>mTLS и статические egress IP</td><td>Нет</td><td>Нет</td><td>Да (185.220.44.12/32, .13/32)</td></tr>
+<tr><td>API-ключи и лимит cp_mgmt_</td><td>5 ключей (0 cp_mgmt_)</td><td>25 ключей (до 3 cp_mgmt_)</td><td>100 ключей (до 20 cp_mgmt_)</td></tr>
+<tr><td>grace_period_hours max при ротации</td><td>24 часа</td><td>72 часа</td><td>168 часов</td></tr>
+<tr><td>allowed_cidrs и регион eu-central</td><td>Нет</td><td>Нет</td><td>Да</td></tr>
+<tr><td>Места (seats) и SSO / SCIM</td><td>5 seats; без SSO</td><td>25 seats; Google OAuth; SAML +$75</td><td>100 seats (+$12); SAML + SCIM</td></tr>
+<tr><td>SLA и поддержка</td><td>99.5% целевой; 24 business hours</td><td>99.9% SLA; 24/5 (4h / P1 2h)</td><td>99.95% SLA; 24/7 (30m P1 / 2h P2)</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="events-rps">
+<h2>3. Квоты событий, ограничения Payload и пропускная способность RPS</h2>
+<p>Ежемесячная квота распространяется на события, отправленные через <code>POST /v2/events</code> и <code>POST /v2/events/batch</code> с использованием production-ключей <code>cp_live_</code>. Трафик через песочницу <code>cp_test_</code> платную квоту не расходует и ограничен единым суточным пределом в <code>100,000</code> событий в сутки и пропускной способностью <code>50 RPS</code> на любом тарифе.</p>
+<p>При достижении 100% месячной квоты на <code>Starter</code> сервис возвращает HTTP <code>429</code> <code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code> до сброса счётчика в <code>00:00 UTC</code> дня цикла или апгрейда. На тарифах <code>Growth</code> и <code>Scale</code> приём продолжается по ставке Pay-As-You-Go до достижения <code>spending_cap_usd</code> (после чего возвращается <code>429</code> <code>ERR_QUOTA_SPENDING_CAP_REACHED</code>). Проверять текущие счётчики квоты удобно через эндпоинт <code>GET /v2/billing/usage</code>:</p>
+<pre><code>curl -s https://api.cloudpulse.io/v2/billing/usage \
+  -H "Authorization: Bearer cp_mgmt_9f2a1c4b8e7d0a3f6c5b2e1d4a7c8b9e"</code></pre>
+<p>Для предотвращения всплесков трафика API контролирует sustained RPS и кратковременный 10-секундный burst. На <code>Starter</code> доступно <code>100 RPS</code> sustained (до <code>150 RPS</code> в burst), на <code>Growth</code> — <code>1,000 RPS</code> (до <code>1,500 RPS</code> burst), на <code>Scale</code> — <code>5,000 RPS</code> (до <code>10,000 RPS</code> burst). Чтобы отправлять миллионы событий без превышения RPS, объединяйте их в батчи через <code>POST /v2/events/batch</code>: лимит одного события составляет <code>64 KB</code> / <code>256 KB</code> / <code>1 MB</code> (<code>1,024 KB</code>), а батча — <code>100</code> событий (<code>512 KB</code>) на <code>Starter</code>, <code>500</code> событий (<code>4 MB</code>) на <code>Growth</code> и <code>1,000</code> событий (<code>10 MB</code>) на <code>Scale</code>. Превышение размера возвращает <code>413</code> <code>ERR_PAYLOAD_TOO_LARGE</code>, а превышение количества элементов в батче — <code>422</code> <code>ERR_BATCH_COUNT_EXCEEDED</code>.</p>
+</section>
+
+<section id="metrics">
+<h2>4. Кардинальность кастомных метрик и пакетное расширение</h2>
+<p>Подписка CloudPulse учитывает число активных уникальных временных рядов, поступающих через <code>POST /v2/metrics/ingest</code>. Уникальный ряд определяется сочетанием имени метрики и набора значений её тегов. В базовую стоимость включены <code>50</code> активных рядов на <code>Starter</code>, <code>500</code> на <code>Growth</code> и <code>5,000</code> на <code>Scale</code>.</p>
+<p>На тарифе <code>Starter</code> расширение кардинальности недоступно: при попытке зарегистрировать 51-й активный ряд API отклоняет запись с кодом HTTP <code>422</code> <code>ERR_METRIC_CARDINALITY_LIMIT</code>. На <code>Growth</code> лимит можно расширить с <code>500</code> до <code>2,000</code> активных рядов, докупая дополнительные пакеты по <code>100</code> рядов за <code>$15/мес</code> каждый. На <code>Scale</code> потолок значительно выше: от <code>5,000</code> базовых рядов до <code>50,000</code> активных рядов пакетами по <code>100</code> рядов за <code>$10/мес</code>.</p>
+<p>Чтобы не упереться в лимит кардинальности преждевременно, не помещайте высокоуникальные идентификаторы вроде <code>user_id</code>, <code>request_id</code> или случайных токенов сессий в метки метрик. Передавайте их внутри поля <code>properties</code> бизнес-событий (где допустимая глубина вложенности JSON достигает <code>16</code> уровней, иначе возникает <code>422</code> <code>ERR_SCHEMA_VALIDATION_FAILED</code>), а в метриках агрегируйте только стабильные измерения: имя сервиса, регион, статус-код или тарифный план.</p>
+</section>
+
+<section id="retention-addons">
+<h2>5. Сроки хранения данных (Retention) и дополнительные опции</h2>
+<p>Политика хранения данных в CloudPulse разделена на три слоя: исходные события, метрики (детализация raw и агрегированный 1-минутный rollup) и аудит-логи безопасности. По умолчанию события хранятся <code>14 days</code> на <code>Starter</code>, <code>60 days</code> на <code>Growth</code> и <code>180 days</code> на <code>Scale</code>. Метрики в raw-формате и 1m rollup сохраняются соответственно <code>7 days</code> / <code>30 days</code> на <code>Starter</code>, <code>30 days</code> / <code>180 days</code> на <code>Growth</code> и <code>90 days</code> / <code>400 days</code> на <code>Scale</code>. Журнал аудита действий команды доступен за последние <code>7 days</code>, <code>90 days</code> и <code>365 days</code>. Тестовые события песочницы <code>cp_test_</code> на всех тарифах удаляются через <code>7 days</code>.</p>
+<p>Для воркспейсов на тарифе <code>Scale</code> предусмотрен платный аддон долгосрочного архива — <strong>Cold Archive на 365 days</strong> стоимостью <code>$150/мес</code>, который увеличивает глубину хранения событий вдвое по сравнению с базовыми <code>180 days</code>. Кроме того, доступны следующие опциональные расширения:</p>
+<ul>
+<li><strong>SAML 2.0 для Growth</strong> — <code>$75/мес</code> (подключает вход через корпоративный IdP по протоколу SAML 2.0, но без SCIM 2.0, так как SCIM доступен только в составе <code>Scale</code>).</li>
+<li><strong>Дополнительные места на Scale</strong> — <code>$12/мес</code> за каждое рабочее место сверх <code>100</code> включённых seats.</li>
+<li><strong>Пакеты активных метрик</strong> — по <code>100</code> рядов за <code>$15/мес</code> на <code>Growth</code> (до <code>2,000</code>) и за <code>$10/мес</code> на <code>Scale</code> (до <code>50,000</code>).</li>
+</ul>
+</section>
+
+<section id="plan-changes">
+<h2>6. Апгрейд, даунгрейд и ограничения функций по планам</h2>
+<p>Апгрейд тарифа вступает в силу немедленно: воркспейс сразу получает повышенные квоты RPS, дополнительные ключи и новые возможности. Например, после перехода с <code>Growth</code> на <code>Scale</code> становится доступна маршрутизация на европейский эндпоинт <code>https://eu-central.api.cloudpulse.io</code>, фильтрация ключей по <code>allowed_cidrs</code>, mTLS и статические egress IP <code>185.220.44.12/32</code> и <code>185.220.44.13/32</code> для вебхуков. Доступ к функциям, отсутствующим на текущем тарифе (например, выпуск ключа <code>cp_mgmt_</code> на <code>Starter</code> или запрос реплея DLQ на <code>Starter</code>), возвращает HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>, а вызов региона <code>eu-central</code> с <code>Starter</code> или <code>Growth</code> — HTTP <code>403</code> <code>ERR_REGION_NOT_ALLOWED</code>.</p>
+<p>Перед понижением тарифа (даунгрейдом) <code>owner</code> должен привести конфигурацию воркспейса в соответствие с жёсткими потолками целевого плана:</p>
+<ol>
+<li>Сократить число активных вебхуков до <code>20</code> (при переходе на <code>Growth</code>) или до <code>3</code> (на <code>Starter</code>), а также число API-ключей до <code>25</code> / <code>5</code>.</li>
+<li>При переходе на <code>Starter</code> отозвать все ключи управления <code>cp_mgmt_</code>, так как этот план разрешает <code>0</code> management-ключей.</li>
+<li>Убедиться, что число пользователей в команде укладывается в лимит seats (<code>25</code> для <code>Growth</code>, <code>5</code> для <code>Starter</code>), а при плановой ротации ключей передавать <code>grace_period_hours</code> не выше <code>72</code> или <code>24</code> часов (иначе API вернёт <code>422</code> <code>ERR_KEY_GRACE_PERIOD_EXCEEDED</code>).</li>
+</ol>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>

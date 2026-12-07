@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Релиз-ноты CloudPulse Q4 2026: статические egress IP и mTLS, 12h ротация whsec_ (v1,v0), allowed_cidrs, политики 410 и итоги INC-2026-009 и INC-2026-012.">
+<title>Релиз-ноты CloudPulse Q4 2026 — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 не поддерживают /v1/track (sunset 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>Релиз-ноты Q4 2026</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#q4-overview">Обзор Q4 2026</a></li><li><a href="#q4-table">Таблица релизов</a></li><li><a href="#egress-mtls">Egress IP и mTLS</a></li><li><a href="#dual-sig">Двойная подпись v1,v0</a></li><li><a href="#allowed-cidrs">allowed_cidrs</a></li><li><a href="#webhook-policies">Политики 410 и Retry-After</a></li><li><a href="#incidents-fix">Итоги INC-2026-009/012</a></li></ul></div>
+<div class="sidebar-promo"><p>Используйте статические IP 185.220.44.12/32, .13/32 и mTLS на тарифе Scale.</p><a href="hc_webhook_auto_disable_recovery.html">Гайд по вебхукам</a></div>
+</aside>
+<article class="hc-article">
+<h1>Релиз-ноты CloudPulse — Q4 2026 (октябрь — декабрь 2026)</h1>
+<div class="article-meta"><span>Категория: Релиз-ноты</span> | <span>Период: Q4 2026</span> | <span>Опубликовано: 2026-12-05</span></div>
+
+<section id="q4-overview">
+<h2>1. Обзор релиза Q4 2026: безопасность вебхуков и сетевой периметр</h2>
+<p>В четвёртом квартале 2026 года платформа CloudPulse выпустила крупный пакет обновлений для защиты сетевого периметра, безопасной ротации секретов вебхуков без простоев и повышения предсказуемости движка доставки событий. Большинство новых сетевых механизмов ориентированы на корпоративные воркспейсы тарифа <code>Scale</code>, тогда как обновлённые правила обработки кодов состояния приёма и двойной подписи распространяются на всю платформу.</p>
+<p>Кроме функциональных релизов, в Q4 2026 завершены структурные инженерные доработки конвейеров приёма и подписи вебхуков по итогам двух постмортемов второго полугодия — инцидента региональной очереди <code>INC-2026-009</code> и сбоя синхронизации времени <code>INC-2026-012</code>. Все изменения полностью совместимы с официальными SDK <code>cloudpulse-sdk &gt;= 2.4.0</code>, <code>@cloudpulse/node &gt;= 3.2.0</code> и <code>cloudpulse-go/v2 &gt;= v2.1.0</code>. Командам эксплуатации рекомендуется внимательно ознакомиться с новыми правилами контроля исходящих адресов, ограничениями на ключи и автоматическим переводом устаревших приёмников вебхуков в отключённое состояние, чтобы заблаговременно обновить фильтры межсетевых экранов и скрипты проверки входящей подписи. При внедрении обновлений особое внимание уделите тестированию логики переключения секретов на тестовых вебхуках в песочнице и проверке правил фильтрации сетевых адресов, чтобы избежать неожиданных отказов доступа на рабочих микросервисах после применения новых политик безопасности.</p>
+</section>
+
+<section id="q4-table">
+<h2>2. Сводная таблица обновлений Q4 2026</h2>
+<p>Ниже сведены все ключевые изменения четвёртого квартала 2026 года, затронутые планы и связанные коды диагностики. Таблица служит быстрой шпаргалкой для команд безопасности и разработки при аудите интеграций в конце года.</p>
+<table>
+<thead>
+<tr><th>Обновление / Изменение</th><th>Доступность</th><th>Детали и технические параметры</th></tr>
+</thead>
+<tbody>
+<tr><td>Статические egress IP и mTLS для вебхуков</td><td>Только Scale</td><td>185.220.44.12/32 и 185.220.44.13/32; до 3 попыток TLS (ERR_WEBHOOK_TLS_HANDSHAKE)</td></tr>
+<tr><td>12-часовое окно двойной подписи whsec_</td><td>Все планы</td><td>POST /v2/webhooks/{endpoint_id}/rotate-secret; X-CloudPulse-Signature-256: v1=...,v0=...</td></tr>
+<tr><td>IP-фильтрация ключей allowed_cidrs</td><td>Только Scale</td><td>Настраивается owner/admin; блок с неразрешённого IP -> 403 ERR_AUTH_IP_NOT_ALLOWED</td></tr>
+<tr><td>Немедленный auto_disabled при 410 Gone</td><td>Все планы</td><td>Отключение с 1-й попытки (ERR_WEBHOOK_GONE_410); предел Retry-After &lt;= 3600s</td></tr>
+<tr><td>Исправления по итогам INC-2026-009 / 012</td><td>Платформа</td><td>Автоскейлинг eu-central и контроль NTP drift перед подписью X-CloudPulse-Timestamp</td></tr>
+</tbody>
+</table>
+<p>Обратите внимание, что сетевые опции периметра, включая статические адреса доставки, взаимную аутентификацию по сертификатам и фильтрацию исходных подсетей для ключей API, требуют активной подписки <code>Scale</code>, тогда как механизмы двойной подписи и ускоренного отключения мёртвых эндпоинтов работают на всех тарифах автоматически без дополнительной настройки со стороны администратора. При этом управление настройками безопасности и просмотр полных журналов доставки в соответствии с ролевой моделью остаются доступными только владельцу и администраторам воркспейса.</p>
+</section>
+
+<section id="egress-mtls">
+<h2>3. Статические Egress IP (185.220.44.12/32, .13/32) и mTLS для вебхуков (Scale)</h2>
+<p>Многие корпоративные клиенты закрывают внутренние приёмники вебхуков строгими правилами межсетевого экрана (firewall allowlist) и требуют взаимной криптографической аутентификации клиентов. Начиная с октября 2026 года для всех воркспейсов тарифа <code>Scale</code> активированы два выделенных статических исходящих адреса доставки вебхуков: <strong><code>185.220.44.12/32</code></strong> и <strong><code>185.220.44.13/32</code></strong>. Все исходящие запросы доставки и реплея DLQ для <code>Scale</code> гарантированно инициируются только с этих двух IPv4-адресов как из <code>us-east</code>, так и из <code>eu-central</code>.</p>
+<p>Дополнительно на <code>Scale</code> появилась полноценная поддержка <strong>mTLS (Mutual TLS)</strong> при доставке вебхуков: клиент может загрузить клиентский сертификат или корневой центр сертификации для проверки подлинности исходящих соединений CloudPulse на уровне TLS-слоя. Попытка активировать статические egress IP или mTLS на тарифах <code>Starter</code> и <code>Growth</code> отклоняется с HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>. Напоминаем, что при сбое TLS-рукопожатия планировщик выполняет до <code>3</code> попыток подключения, после чего фиксирует ошибку <code>ERR_WEBHOOK_TLS_HANDSHAKE</code>. Командам сетевой безопасности на тарифе Scale достаточно добавить оба указанных адреса в списки разрешённого входящего трафика на балансировщике нагрузки и настроить проверку клиентского сертификата до прохождения бизнес-логики обработчика вебхуков.</p>
+</section>
+
+<section id="dual-sig">
+<h2>4. 12-часовое окно двойной подписи v1,v0 при ротации секрета whsec_</h2>
+<p>Ранее плановая смена секрета подписи вебхуков <code>whsec_&lt;40_hex&gt;</code> требовала аккуратной координации, чтобы не потерять запросы в момент обновления конфигурации на сервере приёмника. В Q4 2026 эндпоинт <code>POST /v2/webhooks/{endpoint_id}/rotate-secret</code> получил механизм <strong>12-часового окна двойной подписи (dual-signature window)</strong>.</p>
+<p>Сразу после запуска ротации (доступно только <code>owner</code> и <code>admin</code>; вызов от <code>developer</code> блокируется с <code>403</code> <code>ERR_RBAC_ADMIN_REQUIRED</code>) в течение ровно 12 часов CloudPulse отправляет в заголовке <code>X-CloudPulse-Signature-256</code> сразу два HMAC-SHA256 тега, разделённых запятой: новый <code>v1</code> и предыдущий <code>v0</code>:</p>
+<pre><code>X-CloudPulse-Signature-256: v1=9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b,v0=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b
+X-CloudPulse-Timestamp: 1796472000</code></pre>
+<p>Обе подписи вычисляются по стандартной формуле <code>HMAC-SHA256(whsec, "{timestamp}.{raw_body}")</code> без переформатирования JSON. Это даёт команде полные 12 часов на обновление секрета на всех воркерах приёмника без единой ошибки <code>ERR_WEBHOOK_SIGNATURE_MISMATCH</code>. По истечении 12 часов тег <code>v0</code> прекращает отправляться, и остаётся только актуальный <code>v1</code>. При написании собственного кода проверки разбирайте строку заголовка по запятым, извлекайте все пары ключ-значение и считайте проверку успешной, если хотя бы одна из полученных подписей совпадает с расчётной подписью по сырому телу входящего запроса.</p>
+</section>
+
+<section id="allowed-cidrs">
+<h2>5. Ограничение доступа API-ключей по IP (allowed_cidrs) на Scale</h2>
+<p>Для защиты production- и management-ключей (<code>cp_live_</code> и <code>cp_mgmt_</code>) от компрометации за пределами доверенной инфраструктуры в API v2 добавлен параметр <strong><code>allowed_cidrs</code></strong>. Теперь при создании ключа через <code>POST /v2/keys</code> на тарифе <code>Scale</code> роли <code>owner</code> или <code>admin</code> могут указать список разрешённых подсетей CIDR (например, IP NAT-шлюзов ваших кластеров).</p>
+<p>Любая попытка выполнить запрос с таким ключом с IP-адреса, не входящего в заданный список <code>allowed_cidrs</code>, немедленно отклоняется edge-слоем CloudPulse со статусом HTTP <code>403</code> и каноническим кодом ошибки <code>ERR_AUTH_IP_NOT_ALLOWED</code>. На тарифах <code>Starter</code> и <code>Growth</code> параметр <code>allowed_cidrs</code> недоступен — передача данного поля при создании ключа возвращает HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>. Напоминаем, что при подозрении на утечку ключа экстренный отзыв через <code>DELETE /v2/keys/{key_id}</code> (или ротация с <code>emergency_revoke: true</code>) блокирует ключ на всех узлах за <code>15 секунд</code> с ошибкой <code>401</code> <code>ERR_AUTH_KEY_REVOKED</code>. В рамках плановой ротации ключей на Scale сохраняется максимальный период наложения сто шестьдесят восемь часов, что позволяет спокойно выкатить новые секреты во всех микросервисах.</p>
+</section>
+
+<section id="webhook-policies">
+<h2>6. Обновление политик доставки: 410 Gone, Retry-After &lt;= 3600s и 3xx</h2>
+<p>Для защиты очередей доставки от бесконечных циклов на выведенных из эксплуатации приёмниках в Q4 2026 обновлены три правила движка маршрутизации вебхуков:</p>
+<ul>
+<li><strong>Мгновенный auto_disabled при 410 Gone</strong>: если URL приёмника возвращает HTTP <code>410</code>, система больше не ждёт исчерпания <code>25</code> (<code>Starter</code>), <code>50</code> (<code>Growth</code>) или <code>100</code> (<code>Scale</code>) последовательных ошибок и не тратит попытки backoff. Эндпоинт переводится в <code>auto_disabled</code> <strong>с 1-й попытки</strong> с кодом <code>ERR_WEBHOOK_GONE_410</code>. Восстановить его после починки могут <code>owner</code> или <code>admin</code> через <code>POST /v2/webhooks/{endpoint_id}/enable</code>.</li>
+<li><strong>Потолок паузы Retry-After &lt;= 3600s</strong>: при получении от приёмника HTTP <code>429</code> планировщик соблюдает заголовок <code>Retry-After</code>, но теперь ограничивает максимальную отсрочку 3600 секундами (1 час), чтобы некорректное значение в сутках не блокировало слоты доставки.</li>
+<li><strong>Подтверждён строгий запрет редиректов 3xx</strong>: ответы <code>301</code>, <code>302</code>, <code>307</code> и <code>308</code> никогда не выполняются и сразу завершаются ошибкой <code>ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED</code>.</li>
+</ul>
+<p>Данные изменения позволяют оперативно разгружать планировщик доставки и предотвращать накопление мёртвых очередей. Обратите внимание, что отказ при ответе 410 не удаляет историю недоставленных уведомлений на тарифах Growth и Scale: сообщения сохраняются в очереди DLQ на семь или тридцать дней соответственно, чтобы после повторного включения эндпоинта команда могла восстановить поток данных без потерь.</p>
+</section>
+
+<section id="incidents-fix">
+<h2>7. Инженерные исправления по итогам инцидентов INC-2026-009 и INC-2026-012</h2>
+<p>В четвёртом квартале команда надёжности полностью закрыла технические задачи из двух инцидентов, подробно зафиксированных в публичных постмортемах платформы:</p>
+<ol>
+<li><strong>По итогам <code>INC-2026-009</code> (2026-08-19, <code>eu-central</code>)</strong>: инцидент длительностью 54 минуты с отставанием конвейера <code>42 мин</code> и частичным <code>503 ERR_INGEST_QUEUE_BACKPRESSURE</code> выявил инерционность ручного перебалансирования шардов. В продакшн внедрено превентивное авто-масштабирование партиций приёма при достижении 65% заполнения буфера и автоматизирована верификация SLA-кредитов для <code>Scale</code> в <code>eu-central</code>.</li>
+<li><strong>По итогам <code>INC-2026-012</code> (2026-10-04, воркеры подписи вебхуков)</strong>: 4 октября 2026 года рассинхронизация системных часов NTP на двух воркерах подписи дала сдвиг <code>+340s</code>, что превысило допуск проверки <code>|now - ts| &gt; 300s</code> в клиентских SDK и вызвало массовые ложные срабатывания <code>ERR_WEBHOOK_TIMESTAMP_SKEW</code> в течение 38 минут. В результате <code>28,400</code> событий попали в DLQ, после чего были на <code>100%</code> успешно доставлены через DLQ replay. Чтобы исключить повторение, на каждый воркер подписи установлен непрерывный NTP drift gate с порогом авто-отвода <code>±2s</code> и превентивной проверкой заголовка <code>X-CloudPulse-Timestamp</code> перед отправкой пакета.</li>
+</ol>
+<p>Дополнительно оба инцидента послужили основой для расширения внутреннего мониторинга задержек очередей и автоматических синтетических проверок вебхуков в каждом регионе раз в минуту, чтобы любые отклонения системного времени или рост лага фиксировались дежурными инженерами задолго до влияния на клиентские интеграции и нарушения целевых показателей доступности. Благодаря этим мерам инженеры эксплуатации могут заранее устранять сетевые расхождения, сохранять стопроцентную доставляемость критичных событий и обеспечивать прозрачную отчётность по каждому региональному узлу платформы в течение всего последующего года. Подробные технические отчёты по инцидентам опубликованы в архиве постмортемов базы знаний для аудита службами надёжности наших клиентов.</p>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>

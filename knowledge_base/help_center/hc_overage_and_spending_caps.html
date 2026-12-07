@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Как работает Pay-As-You-Go overage, жёсткий стоп Starter, spending_cap_usd, 10% буфер Scale и блокировка при просрочке оплаты.">
+<title>Оверэйдж Pay-As-You-Go, лимиты расходов и неоплата — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 не поддерживают /v1/track (sunset 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>Оверэйдж и лимиты расходов</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#quota-behavior">Поведение при 100%</a></li><li><a href="#payg-pricing">Тарификация 100k</a></li><li><a href="#spending-cap">spending_cap_usd</a></li><li><a href="#grace-buffer">Буфер 10% Scale</a></li><li><a href="#summary-table">Сводная таблица</a></li><li><a href="#past-due">Просрочка оплаты</a></li></ul></div>
+<div class="sidebar-promo"><p>Отслеживайте расход квоты в реальном времени через GET /v2/billing/usage.</p><a href="hc_troubleshooting_429_errors.html">Диагностика 429</a></div>
+</aside>
+<article class="hc-article">
+<h1>Оверэйдж Pay-As-You-Go, spending_cap_usd и регламент просрочки оплаты</h1>
+<div class="article-meta"><span>Категория: Биллинг и квоты</span> | <span>Обновлено: 2026-11-18</span> | <span>API v2</span></div>
+
+<section id="quota-behavior">
+<h2>1. Поведение платформы при достижении 100% месячной квоты</h2>
+<p>В CloudPulse каждый тариф имеет базовый месячный объём бизнес-событий, поступающих по production-ключам <code>cp_live_</code> через эндпоинты <code>POST /v2/events</code> и <code>POST /v2/events/batch</code>. В пакетном эндпоинте каждое валидное событие увеличивает счётчик квоты на единицу, включая ответы с частичным успехом <code>207 Multi-Status</code>, где отклонённые элементы из массива <code>errors[]</code> не списываются с лимита. Запись кастомных временных рядов через <code>POST /v2/metrics/ingest</code> тарифицируется отдельно по числу активных рядов и не расходует квоту событий. События песочницы с ключами <code>cp_test_</code> никогда не попадают в платную квоту и оверэйдж — для них действует независимый суточный предел <code>100,000</code> событий (<code>ERR_SANDBOX_DAILY_CAP</code>).</p>
+<p>Поведение системы при полном исчерпании месячной квоты зависит от выбранного тарифного плана:</p>
+<ul>
+<li><strong>Starter (1,000,000 событий/мес)</strong>: действует бескомпромиссный жёсткий предел (<strong>hard limit</strong>) без Pay-As-You-Go. Как только принято миллионное событие, каждый последующий запрос с ключом <code>cp_live_</code> немедленно получает HTTP <code>429</code> <code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code>. Ограничение сохраняется до <code>00:00 UTC</code> дня начала следующего расчётного цикла либо до момента, пока владелец (<code>owner</code>) не переведёт воркспейс на тариф <code>Growth</code> или <code>Scale</code>.</li>
+<li><strong>Growth (15,000,000 событий/мес)</strong>: при достижении 100% квоты приём телеметрии автоматически переходит в модель Pay-As-You-Go overage и продолжается без перерыва, пока стоимость перерасхода не достигнет заданного лимита <code>spending_cap_usd</code>.</li>
+<li><strong>Scale (100,000,000 событий/мес)</strong>: воркспейс бесшовно переходит на сниженный тариф оверэйджа, а при активированном флаге <code>grace_buffer_enabled</code> система страхует пиковые нагрузки дополнительным 10-процентным аварийным буфером поверх <code>spending_cap_usd</code>.</li>
+</ul>
+</section>
+
+<section id="payg-pricing">
+<h2>2. Расчёт Pay-As-You-Go overage и шаг тарификации 100k</h2>
+<p>Оплата перерасхода сверх включённого объёма событий производится в долларах США пакетами с точным шагом <strong>100,000 событий</strong> (<code>100k</code>). Такой шаг избавляет команды от необходимости платить за целый миллион при небольших пиках трафика:</p>
+<ul>
+<li>На тарифе <strong>Growth</strong> базовая ставка составляет <strong>$18 за 1,000,000 событий</strong>, то есть каждый начатый блок из <code>100,000</code> событий стоит ровно <strong>$1.80</strong>.</li>
+<li>На тарифе <strong>Scale</strong> базовая ставка снижена до <strong>$11 за 1,000,000 событий</strong>, поэтому шаг в <code>100,000</code> событий оценивается в <strong>$1.10</strong>.</li>
+</ul>
+<p>Рассмотрим практический пример: команда на плане <code>Growth</code> отправила за расчётный месяц <code>15,240,000</code> production-событий. Превышение базовой квоты составило <code>240,000</code> событий. Система учитывает два полных блока и один начатый третий блок по <code>100,000</code> событий — итого 3 биллинговых блока, что даёт <code>$5.40</code> оверэйджа в итоговом счёте. Отслеживать текущий остаток квоты, количество списанных блоков <code>100k</code> и предварительную сумму перерасхода в автоматическом режиме можно через <code>GET /v2/billing/usage</code> с management-ключом <code>cp_mgmt_</code> (доступно ролям <code>owner</code> и <code>admin</code>, до <code>3</code> ключей на <code>Growth</code> и до <code>20</code> на <code>Scale</code>; на плане <code>Starter</code> ключи <code>cp_mgmt_</code> недоступны с ошибкой <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>):</p>
+<pre><code>curl -s https://api.cloudpulse.io/v2/billing/usage \
+  -H "Authorization: Bearer cp_mgmt_8c1d4e7f2a9b3c6d5e8f1a2b3c4d5e6f"</code></pre>
+<p>Пример JSON-ответа, возвращаемого методом <code>GET /v2/billing/usage</code>:</p>
+<pre><code>{
+  "plan": "growth",
+  "included_events": 15000000,
+  "used_events": 15240000,
+  "overage_billable_blocks_100k": 3,
+  "overage_rate_per_100k_usd": 1.80,
+  "estimated_overage_usd": 5.40,
+  "spending_cap_usd": 200.00,
+  "grace_buffer_enabled": false
+}</code></pre>
+</section>
+
+<section id="spending-cap">
+<h2>3. Настройка потолка расходов (spending_cap_usd) и права RBAC</h2>
+<p>Параметр <code>spending_cap_usd</code> задаёт строгую максимальную сумму в долларах, которую воркспейс разрешает потратить сверх фиксированной месячной стоимости плана в течение текущего биллингового цикла. Если сумма перерасхода достигает установленного значения <code>spending_cap_usd</code> (и на <code>Scale</code> не активен либо уже исчерпан 10% аварийный буфер), шлюз приёма прекращает запись новых событий и отвечает HTTP <code>429</code> с кодом ошибки <code>ERR_QUOTA_SPENDING_CAP_REACHED</code>.</p>
+<p>Матрица ролевого доступа RBAC чётко разграничивает финансовые операции воркспейса:</p>
+<ol>
+<li>Устанавливать, повышать, снижать или отключать <code>spending_cap_usd</code>, а также включать флаг <code>grace_buffer_enabled</code> может <strong>исключительно единственный владелец воркспейса — роль owner</strong>.</li>
+<li>Попытка пользователя с ролью <code>admin</code>, <code>developer</code> или <code>viewer</code> изменить <code>spending_cap_usd</code> или переключить <code>grace_buffer_enabled</code> отклоняется сервером с кодом HTTP <code>403</code> <code>ERR_RBAC_OWNER_REQUIRED</code>.</li>
+<li>Пользователи в роли <code>admin</code> могут только просматривать показатели потребления и выгружать метрики через <code>GET /v2/billing/usage</code> (read-only), чтобы заблаговременно предупредить владельца о приближении к капе бюджета. При этом роль <code>developer</code> не может создавать или отзывать <code>cp_mgmt_</code> ключи (<code>403</code> <code>ERR_RBAC_ROLE_FORBIDDEN</code>), а роль <code>viewer</code> ограничена просмотром дашбордов (<code>403</code> <code>ERR_RBAC_READ_ONLY</code>).</li>
+<li>Попытка настроить <code>spending_cap_usd</code> в воркспейсе на тарифе <code>Starter</code> отклоняется с HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>.</li>
+</ol>
+<p>После срабатывания <code>ERR_QUOTA_SPENDING_CAP_REACHED</code> возобновить поток данных можно мгновенно: как только <code>owner</code> увеличит значение <code>spending_cap_usd</code>, ограничения снимаются в течение нескольких секунд без перевыпуска ключей <code>cp_live_</code> и перезапуска сервисов.</p>
+<p>Рекомендуется задавать <code>spending_cap_usd</code> с запасом не менее 20–30% от обычного месячного профиля трафика и настроить в вашем мониторинге периодический опрос <code>GET /v2/billing/usage</code>. Когда отношение <code>used_events / included_events</code> достигает 85% или 95%, дежурная команда получает время на проверку причин роста нагрузки: является ли всплеск органическим ростом бизнеса или ошибкой ретраев в клиентском коде. При необходимости снизить потребление на лету без остановки ключевых метрик можно временно отключить второстепенные события отладки на стороне приложения, сохранив только транзакционные события, а также проверить корректность использования песочницы <code>cp_test_</code> в тестовых средах, чтобы тестовые прогоны случайно не шли через production-ключи <code>cp_live_</code>.</p>
+</section>
+
+<section id="grace-buffer">
+<h2>4. Аварийный 10% буфер (grace_buffer_enabled) на тарифе Scale</h2>
+<p>В нагруженных корпоративных системах внезапная маркетинговая акция, перезапуск очереди задач или аномалия на клиенте могут исчерпать <code>spending_cap_usd</code> в нерабочее время, когда <code>owner</code> не может оперативно подтвердить повышение бюджета. Для предотвращения потери критически важной телеметрии на тарифе <code>Scale</code> предусмотрен опциональный защитный механизм — <strong>10% emergency grace buffer</strong>, который включается параметром <code>grace_buffer_enabled</code>.</p>
+<p>Когда <code>owner</code> активирует <code>grace_buffer_enabled: true</code>, пересечение отметки 100% от <code>spending_cap_usd</code> не приводит к моментальной выдаче <code>429</code>. Система отправляет экстренное оповещение владельцу и администраторам и переводит воркспейс в режим аварийного резерва, который действует до наступления первого из двух событий:</p>
+<ul>
+<li>Израсходован дополнительный буфер в размере <strong>+10% сверх заданного spending_cap_usd</strong>. Например, если установлен потолок <code>$500</code>, воркспейс получает ещё <code>$50</code> резервного бюджета; по ставке <code>Scale</code> (<code>$11</code> за миллион или <code>$1.10</code> за <code>100k</code>) это эквивалентно примерно <code>4,500,000</code> дополнительных событий.</li>
+<li>Прошло ровно <strong>24 часа</strong> с момента достижения базового <code>spending_cap_usd</code>.</li>
+</ul>
+<p>Если в течение этого окна <code>owner</code> не поднял <code>spending_cap_usd</code>, по исчерпании +10% суммы или истечении 24 часов приём событий блокируется стандартным ответом HTTP <code>429</code> <code>ERR_QUOTA_SPENDING_CAP_REACHED</code>. Все события, принятые в границах аварийного буфера, оплачиваются по обычной ставке оверэйджа <code>Scale</code> и отражаются в очередном инвойсе.</p>
+</section>
+
+<section id="summary-table">
+<h2>5. Сводная таблица квотирования и этапов просрочки оплаты</h2>
+<p>В таблице собраны отличия правил перерасхода по тарифам, а также стадии эскалации при неоплате счёта воркспейса.</p>
+<table>
+<thead>
+<tr><th>Механизм / Стадия</th><th>Область действия</th><th>Поведение API / Управления</th><th>Код ошибки или результат</th></tr>
+</thead>
+<tbody>
+<tr><td>Starter: 100% базовой квоты</td><td>1,000,000 событий/мес</td><td>Жёсткая остановка до 00:00 UTC дня цикла или апгрейда</td><td>HTTP 429 ERR_QUOTA_HARD_LIMIT_EXCEEDED</td></tr>
+<tr><td>Growth: оверэйдж и cap</td><td>Сверх 15,000,000 событий</td><td>$18/1M (шаг 100k = $1.80) до порога spending_cap_usd</td><td>HTTP 429 ERR_QUOTA_SPENDING_CAP_REACHED</td></tr>
+<tr><td>Scale: оверэйдж и 10% буфер</td><td>Сверх 100,000,000 событий</td><td>$11/1M (шаг 100k = $1.10); +10% к cap или до 24ч при grace_buffer_enabled</td><td>HTTP 429 ERR_QUOTA_SPENDING_CAP_REACHED</td></tr>
+<tr><td>Просрочка: Дни 1–7</td><td>Неоплаченный инвойс</td><td>Баннер в UI и email для owner; API приёма и управления работают</td><td>Штатная работа (HTTP 200/202)</td></tr>
+<tr><td>Просрочка: Дни 8–14</td><td>Задержка оплаты более недели</td><td>Заблокированы мутации управления (ключи, вебхуки, приглашения); ingest работает</td><td>Управление заморожено; ingest активен</td></tr>
+<tr><td>Просрочка: День 15+</td><td>Критическая задолженность</td><td>Полная остановка приёма событий и метрик до погашения счёта ролью owner</td><td>HTTP 402 ERR_BILLING_PAYMENT_PAST_DUE</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="past-due">
+<h2>6. График блокировки за неуплату (Past-Due Billing Timeline) и снятие 402</h2>
+<p>Если автоматическое списание средств или выставленный инвойс не были оплачены в установленный срок, CloudPulse не отключает приём телеметрии в первый же день. Вместо этого применяется прозрачный трёхэтапный график просрочки оплаты (Past-Due Billing Timeline), дающий команде две недели на урегулирование биллинга без потери данных:</p>
+<ol>
+<li><strong>Дни 1–7 просрочки</strong>: в панели управления появляется предупреждающий баннер, а на почту роли <code>owner</code> отправляются ежедневные уведомления о неудачной транзакции. Приём событий, метрик, доставка вебхуков и все административные операции продолжают работать в штатном режиме.</li>
+<li><strong>Дни 8–14 просрочки</strong>: платформа вводит частичную блокировку мутаций управления — отключается создание и ротация API-ключей, регистрация новых вебхуков, изменение настроек SSO/SCIM и отправка приглашений новым участникам команды. Тем не менее конвейеры <code>POST /v2/events</code>, <code>POST /v2/events/batch</code> и <code>POST /v2/metrics/ingest</code> продолжают принимать данные, чтобы предотвратить потерю телеметрии на проде.</li>
+<li><strong>День 15+ просрочки</strong>: приём всех новых событий и метрик полностью останавливается. Все вызовы ingest-эндпоинтов (как в основном регионе <code>us-east</code>, так и в <code>eu-central</code> для <code>Scale</code>) начинают возвращать HTTP <code>402</code> <code>ERR_BILLING_PAYMENT_PAST_DUE</code>.</li>
+</ol>
+<p>Обновить платёжную карту или оплатить просроченный счёт вправе только <code>owner</code> (попытка <code>admin</code> возвращает <code>403</code> <code>ERR_RBAC_OWNER_REQUIRED</code>). Как только платёжный шлюз подтверждает успешное списание, автоматическая разблокировка приёма данных и восстановление прав управления происходят в течение <strong>60 секунд</strong> (<code>60s</code>) без необходимости пересоздавать API-ключи или заново включать вебхуки.</p>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+role_hierarchy_overview:
+  roles_descending: ["owner", "admin", "developer", "viewer"]
+  max_owners_per_workspace: 1
+  ownership_transfer_2fa: true
+  ownership_transfer_hold_hours: 24
+  seats_starter: 5
+  seats_growth: 25
+  seats_scale: 100
+  scale_extra_seat_usd: 12
+  sso_growth: "Google Workspace OAuth included; SAML 2.0 addon $75/мес; no SCIM"
+  sso_scale: "SAML 2.0 + SCIM 2.0 included"
+  violation_error_code: "ERR_RBAC_OWNER_REQUIRED"
+  description: |-
+    Четырёхуровневая модель ролевого доступа (RBAC) в воркспейсах CloudPulse: owner, admin, developer и viewer. В каждом воркспейсе существует ровно один owner, а передача прав владельца защищена обязательной 2FA и 24-часовой задержкой безопасности (security hold). Квота участников составляет 5 seats на Starter (без SSO), 25 seats на Growth (Google Workspace OAuth включён, аддон SAML 2.0 за $75/мес, без SCIM) и 100 seats на Scale ($12/мес за дополнительное место, SAML 2.0 и SCIM 2.0 включены). Management-ключи cp_mgmt_<32_alnum> доступны только ролям owner и admin (0 на Starter, до 3 на Growth, до 20 на Scale).
+  enforcement_notes: |-
+    Авторизация RBAC проверяется после аутентификации Bearer-токена (GET /v2/keys, POST /v2/keys, DELETE /v2/keys/{key_id}) и до проверки тарифных ограничений. На 8–14-й день просрочки оплаты приглашение участников, выпуск новых ключей, редактирование вебхуков и смена ролей блокируются для всех ролей, пока приём событий продолжает работать. Все административные операции и изменения прав записываются в audit logs со сроком хранения 7 days (Starter), 90 days (Growth) и 365 days (Scale).
+
+owner_exclusive_permissions:
+  role: "owner"
+  singleton_in_workspace: true
+  exclusive_operations: ["change_subscription_plan", "manage_payment_methods_and_invoices", "configure_spending_cap_usd", "toggle_grace_buffer_enabled", "sign_dpa", "transfer_ownership", "delete_workspace"]
+  transfer_security_requirements: "2FA + 24h security hold"
+  billing_usage_endpoint: "GET /v2/billing/usage"
+  http_status: 403
+  violation_error_code: "ERR_RBAC_OWNER_REQUIRED"
+  description: |-
+    Исключительные полномочия единственной роли owner в воркспейсе CloudPulse. Только owner имеет право повышать или понижать тарифный план (Starter, Growth, Scale), редактировать платёжные методы и инвойсы, настраивать финансовый лимит spending_cap_usd на Growth и Scale, активировать опциональный 10% аварийный буфер grace_buffer_enabled на Scale (+10% к капе или до 24 часов), подписывать DPA, инициировать передачу роли owner (обязательная 2FA плюс 24h security hold) и полностью удалять воркспейс. Кроме того, именно owner подаёт заявки на SLA-кредиты в пределах 15 business days после окончания расчётного месяца и обладает полным доступом ко всем маршрутам /v2/*, включая GET /v2/billing/usage и POST /v2/privacy/deletions.
+  enforcement_notes: |-
+    Ни одна другая роль, включая admin, не может выполнять перечисленные биллинговые и критические операции: любая такая попытка немедленно отклоняется с HTTP 403 ERR_RBAC_OWNER_REQUIRED. На тарифе Starter параметр spending_cap_usd не поддерживается вовсе (ERR_PLAN_FEATURE_RESTRICTED), поскольку квота 1,000,000 событий ограничена жёстким порогом (ERR_QUOTA_HARD_LIMIT_EXCEEDED). При остановке приёма данных на 15-й день просрочки оплаты (HTTP 402 ERR_BILLING_PAYMENT_PAST_DUE) успешное проведение платежа ролью owner автоматически снимает блокировку воркспейса в течение 60s, а в дни 1–7 уведомления приходят на email владельца.
+
+admin_permissions_and_scopes:
+  role: "admin"
+  manage_users_and_sso_scim: true
+  allowed_key_crud_prefixes: ["cp_live_", "cp_test_", "cp_mgmt_"]
+  configure_allowed_cidrs: true
+  reenable_auto_disabled_live_webhooks: true
+  rotate_live_whsec: true
+  trigger_gdpr_deletions: true
+  gdpr_endpoint: "POST /v2/privacy/deletions"
+  gdpr_sla_hours: 72
+  billing_metrics_access: "read_only"
+  denied_owner_operations: ["change_plan", "edit_payment_methods", "configure_spending_cap_usd", "toggle_grace_buffer_enabled", "sign_dpa", "transfer_owner", "delete_workspace"]
+  violation_error_code: "ERR_RBAC_OWNER_REQUIRED"
+  description: |-
+    Полномочия администратора (admin) для повседневного управления безопасностью, участниками и эксплуатацией воркспейса. Роль admin управляет составом пользователей и конфигурацией SSO/SCIM (Google Workspace OAuth, SAML 2.0, SCIM 2.0 согласно тарифу), создаёт, планово ротирует (POST /v2/keys/{key_id}/rotate с grace_period_hours по умолчанию 24 и максимумом 24/72/168 по тарифам) и экстренно отзывает (DELETE /v2/keys/{key_id} или emergency_revoke: true) все типы ключей (cp_live_, cp_test_, cp_mgmt_), настраивает IP-белые списки allowed_cidrs на Scale, повторно включает auto_disabled live-вебхуки (POST /v2/webhooks/{endpoint_id}/enable), ротирует live-секреты whsec_ (POST /v2/webhooks/{endpoint_id}/rotate-secret с 12h окном двойной подписи), запускает GDPR-удаления (POST /v2/privacy/deletions, до 72h) и читает GET /v2/billing/usage в режиме read-only.
+  enforcement_notes: |-
+    Администратор не вправе менять тариф, платёжные методы, spending_cap_usd, подписывать DPA, передавать owner или удалять воркспейс — такие вызовы возвращают HTTP 403 ERR_RBAC_OWNER_REQUIRED. Также действуют лимиты тарифа: создание cp_mgmt_ на Starter, превышение лимита ключей (5/25/100 или 0/3/20 cp_mgmt_) либо настройка allowed_cidrs и mTLS на Starter/Growth дают HTTP 403 ERR_PLAN_FEATURE_RESTRICTED, а grace_period_hours сверх лимита плана — HTTP 422 ERR_KEY_GRACE_PERIOD_EXCEEDED. Экстренный отзыв ключа срабатывает на edge-узлах за 15s (HTTP 401 ERR_AUTH_KEY_REVOKED).
+
+developer_permissions_and_restrictions:
+  role: "developer"
+  test_keys_and_webhooks_crud: true
+  live_key_masked_display_example: "cp_live_8a3f****"
+  live_and_mgmt_key_mutations_allowed: false
+  edit_live_webhook_event_filters: true
+  trigger_dlq_replay: true
+  reenable_live_webhooks: false
+  rotate_live_whsec: false
+  manage_alerts_and_dashboards: true
+  max_alert_silence_hours: 24
+  forbidden_key_error_code: "ERR_RBAC_ROLE_FORBIDDEN"
+  violation_error_code: "ERR_RBAC_ADMIN_REQUIRED"
+  description: |-
+    Рабочий профиль прав для роли developer, предназначенный для разработки интеграций, отладки SDK в песочнице и дежурного мониторинга без доступа к боевым секретам и биллингу. Разработчик обладает полным CRUD для sandbox-ключей cp_test_ (50 RPS, 100,000 событий/сутки, 7 days хранения, без расхода платной квоты) и test-вебхуков, видит только маскированный префикс боевых ключей cp_live_ (например, cp_live_8a3f****), может редактировать фильтры событий на live-вебхуках через PATCH /v2/webhooks/{endpoint_id}, запускать реплей DLQ (POST /v2/webhooks/{endpoint_id}/dlq/replay на Growth и Scale), управлять дашбордами и правилами алертов, а также включать режим тишины silence на алерты длительностью до 24h.
+  enforcement_notes: |-
+    Попытка developer создать, ротировать или экстренно отозвать ключ cp_live_ либо management-ключ cp_mgmt_ через /v2/keys блокируется с HTTP 403 ERR_RBAC_ROLE_FORBIDDEN. Попытка повторно включить auto_disabled live-вебхук (POST /v2/webhooks/{endpoint_id}/enable) или выполнить ротацию live-секрета whsec_ (POST /v2/webhooks/{endpoint_id}/rotate-secret) отклоняется с HTTP 403 ERR_RBAC_ADMIN_REQUIRED, тогда как для test-вебхуков такие ограничения не действуют. Также developer запрещено запускать GDPR-удаление POST /v2/privacy/deletions, настраивать allowed_cidrs на ключах или менять настройки тарифа и оплаты (ERR_RBAC_OWNER_REQUIRED), а обращение с ключом cp_test_ к /v2/keys даёт HTTP 403 ERR_KEY_SCOPE_INSUFFICIENT.
+
+viewer_readonly_and_pii_masking:
+  role: "viewer"
+  allowed_read_surfaces: ["dashboards", "metrics", "alerts", "event_search"]
+  pii_mask_string: "[REDACTED]"
+  webhook_delivery_bodies_hidden: true
+  view_or_manage_keys_allowed: false
+  dlq_replay_allowed: false
+  alert_silence_allowed: false
+  csv_export_allowed: false
+  http_status: 403
+  violation_error_code: "ERR_RBAC_READ_ONLY"
+  description: |-
+    Строго ограниченный режим только для чтения (read-only) для роли viewer с автоматическим маскированием персональных данных и изоляцией секретов воркспейса. Пользователь с ролью viewer допускается исключительно к просмотру существующих дашбордов, графиков метрик (сырых точек за 7/30/90 days и минутных агрегаций 1m rollup за 30/180/400 days), статусов срабатывания алертов и результатов поиска событий. При отображении событий любые поля персональных данных (PII) автоматически заменяются на статический маркер [REDACTED], а тела входящих и исходящих HTTP-запросов и ответов в журнале доставок вебхуков полностью скрываются для предотвращения утечек полезных нагрузок и секретных токенов.
+  enforcement_notes: |-
+    Роли viewer категорически запрещено просматривать даже маскированные префиксы API-ключей через GET /v2/keys, создавать, ротировать или отзывать любые ключи (cp_live_, cp_test_, cp_mgmt_), редактировать вебхуки, запускать перепроигрывание недоставленных сообщений из DLQ (POST /v2/webhooks/{endpoint_id}/dlq/replay), переводить алерты в режим silence (доступно только с уровня developer до 24h), инициировать GDPR-удаления субъектов данных (POST /v2/privacy/deletions), просматривать платёжные реквизиты и выгружать события или метрики в CSV-дампы. Любая попытка выполнить перечисленные действия или любую мутацию конфигурации воркспейса немедленно отклоняется API с HTTP 403 ERR_RBAC_READ_ONLY.

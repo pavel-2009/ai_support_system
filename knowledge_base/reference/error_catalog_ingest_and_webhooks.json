@@ -1,0 +1,503 @@
+{
+  "catalog_metadata": {
+    "catalog_id": "error_catalog_ingest_and_webhooks",
+    "version": "2.0.0",
+    "product": "CloudPulse",
+    "api_version": "v2",
+    "language": "ru",
+    "entry_count": 14,
+    "scope": "Errors for event and metric ingestion, rate limits, quotas, billing past-due timeline, legacy v1 sunset, and webhook delivery/DLQ",
+    "last_updated": "2026-10-15"
+  },
+  "entries": [
+    {
+      "error_code": "ERR_RATE_LIMIT_RPS",
+      "http_status": 429,
+      "retryable": true,
+      "category": "rate_limiting",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Превышен допустимый порог частоты HTTP-запросов в секунду (RPS) для выбранного тарифа или песочничного ключа `cp_test_`. Для production-ключей `cp_live_` действуют лимиты: `Starter` — `100 RPS` sustained / `150 RPS` (10s burst), `Growth` — `1,000 RPS` sustained / `1,500 RPS` (10s burst), `Scale` — `5,000 RPS` sustained / `10,000 RPS` (10s burst). Для sandbox-ключа `cp_test_` на всех тарифах (`Starter`, `Growth`, `Scale`) действует единый потолок `50 RPS`.",
+      "root_causes": [
+        "Сервис отправляет каждое бизнес-событие отдельным запросом `POST /v2/events`, создавая высокий RPS при относительно небольшом суммарном объёме событий вместо пакетной отправки.",
+        "Кратковременный пик трафика или одновременный сброс локальной очереди воркерами превысил 10-секундный burst-буфер (`150`/`1,500`/`10,000 RPS`) либо устойчивый порог `100`/`1,000`/`5,000 RPS`.",
+        "Скрипт нагрузочного тестирования или staging-среда использует ключ `cp_test_`, который строго ограничен скоростью `50 RPS` независимо от оплаченного плана."
+      ],
+      "remediation_steps": [
+        "Обрабатывайте ответ HTTP `429` с обязательным чтением заголовка `Retry-After` и реализуйте экспоненциальный backoff со случайным jitter на стороне отправителя, чтобы не провоцировать повторную перегрузку.",
+        "Объединяйте события в пакеты через `POST /v2/events/batch` (до `100` событий на `Starter`, `500` на `Growth`, `1,000` на `Scale`, соблюдая лимит `512 KB`/`4 MB`/`10 MB`), что кратно снижает частоту HTTP-запросов.",
+        "Внедрите клиентский token-bucket ограничитель скорости, передавайте неизменный `Idempotency-Key` (действует `24h`) и одинаковые байты тела при повторных попытках; при стабильном росте нагрузки попросите единственного `owner` перейти на `Growth` (`$249/мес`) или `Scale` (`$899/мес`)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_RATE_LIMIT_RPS",
+          "http_status": 429,
+          "message": "Rate limit exceeded for current plan RPS tier. Retry after backoff.",
+          "retry_after_seconds": 2,
+          "request_id": "req_01J9RATELIM001"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_QUOTA_HARD_LIMIT_EXCEEDED",
+      "http_status": 429,
+      "retryable": false,
+      "category": "quotas_and_billing",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch"
+      ],
+      "applies_to_plans": [
+        "Starter"
+      ],
+      "summary": "На тарифе `Starter` (`$49/мес` или `$39/мес` при годовой оплате) полностью исчерпана месячная квота в `1,000,000` событий. Тариф `Starter` работает строго по модели жёсткого лимита (hard limit) без поддержки Pay-As-You-Go перерасхода (overage) и параметра `spending_cap_usd` (попытка задать его вернёт `ERR_PLAN_FEATURE_RESTRICTED`): при достижении 100% лимита весь приём событий через production-ключи `cp_live_` немедленно останавливается с кодом HTTP `429` `ERR_QUOTA_HARD_LIMIT_EXCEEDED`.",
+      "root_causes": [
+        "Суммарный объём принятых событий по ключам `cp_live_` достиг `1,000,000` в текущем расчётном месяце.",
+        "Из-за ошибки в коде клиента (зацикленная отправка аналитики) или использования `cp_live_` на тестовых стендах вместо песочничного `cp_test_` (который не тратит платную месячную квоту) лимит был израсходован раньше срока.",
+        "Отсутствовал превентивный контроль счётчиков расхода через эндпоинт `GET /v2/billing/usage` и алерты при приближении к квоте."
+      ],
+      "remediation_steps": [
+        "Дождитесь автоматического сброса месячной квоты в `00:00 UTC` в день начала следующего биллингового цикла либо попросите единственного `owner` воркспейса повысить план до `Growth` или `Scale` (попытка `admin` сменить тариф вернёт `ERR_RBAC_OWNER_REQUIRED`).",
+        "Переход на `Growth` (`$249/мес`, `15,000,000` событий включено) открывает overage по `$18` за `1,000,000` событий (шаг `100,000` = `$1.80`), а `Scale` (`$899/мес`, `100,000,000` событий) — по `$11` за `1,000,000` (шаг `100,000` = `$1.10`).",
+        "Немедленно переключите все dev/QA-окружения на `cp_test_` (`100,000` событий/сутки, `50 RPS`, `7 days` хранения, только `test`-вебхуки) и регулярно опрашивайте `GET /v2/billing/usage` для контроля расхода квоты до окончания расчётного месяца, чтобы избежать остановки приёма."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_QUOTA_HARD_LIMIT_EXCEEDED",
+          "http_status": 429,
+          "message": "Starter monthly hard limit of 1,000,000 events reached until 00:00 UTC cycle reset or upgrade.",
+          "request_id": "req_01J9HARDLIM002"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_QUOTA_SPENDING_CAP_REACHED",
+      "http_status": 429,
+      "retryable": false,
+      "category": "quotas_and_billing",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch"
+      ],
+      "applies_to_plans": [
+        "Growth",
+        "Scale"
+      ],
+      "summary": "На тарифах `Growth` и `Scale` стоимость дополнительного потребления Pay-As-You-Go overage сверх базовой месячной квоты достигла установленного потолка `spending_cap_usd`. На тарифе `Growth` приём прекращается ровно по достижении капы, тогда как на тарифе `Scale` при включённом флаге `grace_buffer_enabled` предоставляется экстренный буфер `+10%` к капе (или до `24` часов), после исчерпания которого возвращается HTTP `429` `ERR_QUOTA_SPENDING_CAP_REACHED`.",
+      "root_causes": [
+        "Поток production-событий превысил базовый пакет (`15,000,000` на `Growth` или `100,000,000` на `Scale`), а начисленный overage (`$18` за `1,000,000` с шагом `100,000` = `$1.80` на `Growth`; `$11` за `1,000,000` с шагом `100,000` = `$1.10` на `Scale`) сравнялся с `spending_cap_usd`.",
+        "На тарифе `Scale` параметр `grace_buffer_enabled` был отключён либо 10-процентный / 24-часовой экстренный буфер уже полностью выбран.",
+        "Отладочный или тестовый трафик ошибочно отправлялся через `cp_live_` вместо песочничного ключа `cp_test_`, который не расходует месячную квоту."
+      ],
+      "remediation_steps": [
+        "Обратитесь к единственному `owner` воркспейса для увеличения `spending_cap_usd` в разделе биллинга; помните, что попытка `admin` изменить `spending_cap_usd` или `grace_buffer_enabled` возвращает HTTP `403` `ERR_RBAC_OWNER_REQUIRED`.",
+        "На тарифе `Scale` попросите `owner` включить опцию `grace_buffer_enabled`, чтобы при резком скачке трафика иметь `+10%` к капе или до `24` часов защитного запаса без потери событий.",
+        "Контролируйте расход через `GET /v2/billing/usage` (доступен `admin` и `owner` в режиме чтения), фильтруйте шумные события на клиенте, переведите тестовые среды на `cp_test_` и учтите, что на `Growth` и `Scale` оверэйдж считается шагами по `100,000` событий."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_QUOTA_SPENDING_CAP_REACHED",
+          "http_status": 429,
+          "message": "Monthly Pay-As-You-Go spending_cap_usd reached; ingestion paused.",
+          "request_id": "req_01J9SPENDCAP003"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_SANDBOX_DAILY_CAP",
+      "http_status": 429,
+      "retryable": true,
+      "category": "rate_limiting",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Превышена фиксированная суточная квота песочничного ключа `cp_test_<32_alnum>`, составляющая ровно `100,000` событий в сутки. Данный лимит одинаково применяется на всех тарифных планах (`Starter`, `Growth`, `Scale`) наряду с ограничением скорости `50 RPS` (`ERR_RATE_LIMIT_RPS`) и сроком хранения `7 days`, поскольку события, переданные через `cp_test_`, не расходуют платную месячную квоту воркспейса и активируют исключительно `test`-вебхуки.",
+      "root_causes": [
+        "Интеграционный стенд, staging-кластер или генератор нагрузочных тестов отправил более `100,000` событий за текущие календарные сутки UTC через `cp_test_`.",
+        "После выката релиза в production-окружении по ошибке остался sandbox-ключ `cp_test_` вместо боевого ключа `cp_live_<32_alnum>`, из-за чего реальные пользовательские события упёрлись в суточный потолок песочницы и не попали в production-метрики.",
+        "Несколько параллельных веток и прогонов CI/CD используют один и тот же воркспейс без семплирования объёмных тестовых фикстур и быстро исчерпывают общий суточный лимит песочницы."
+      ],
+      "remediation_steps": [
+        "Немедленно проверьте переменные окружения в production-среде: боевой трафик обязан использовать `cp_live_<32_alnum>`, тогда как `cp_test_` предназначен исключительно для локальной разработки и автотестов и никогда не расходует месячную квоту.",
+        "Дождитесь ежедневного обнуления суточного счётчика песочницы в `00:00 UTC` либо сократите объём генерируемых тестовых событий и внедрите семплирование фикстур в staging-окружении для экономии квоты.",
+        "Учитывайте, что `cp_test_` также не имеет доступа к эндпоинтам `/v2/keys` (`ERR_KEY_SCOPE_INSUFFICIENT`) и не запускает `live`-вебхуки; если требуется полномасштабное нагрузочное тестирование выше `50 RPS` и `100,000` событий/сутки, выделите отдельный воркспейс с production-ключом `cp_live_`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_SANDBOX_DAILY_CAP",
+          "http_status": 429,
+          "message": "Sandbox cp_test_ daily cap of 100,000 events exceeded until 00:00 UTC reset.",
+          "request_id": "req_01J9SANDBOX004"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_METRIC_CARDINALITY_LIMIT",
+      "http_status": 422,
+      "retryable": false,
+      "category": "metrics_ingestion",
+      "affected_endpoints": [
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Превышен лимит активных уникальных временных рядов пользовательских метрик (custom metrics), предусмотренный вашим тарифным планом. В `Starter` включено `50` активных рядов без возможности докупки; в `Growth` включено `500` рядов с расширением до `2,000` пакетами по `100` рядов за `$15/мес`; в `Scale` включено `5,000` рядов с расширением до `50,000` пакетами по `100` рядов за `$10/мес`. Глубина хранения метрик составляет `7/30/90 days` (`raw`) и `30/180/400 days` (`1m rollup`).",
+      "root_causes": [
+        "В словарь `labels` при вызове `POST /v2/metrics/ingest` передаются высококардинальные идентификаторы с неограниченным числом значений: `user_id`, `request_id`, `trace_id`, email или ненормализованные URL с query-строкой.",
+        "Комбинаторное перемножение значений нескольких тегов `labels` породило больше уникальных временных рядов, чем доступно по квоте (`50` / `500` / `5,000` с учётом докупленных пакетов).",
+        "На плане `Starter` число активных серий превысило потолок `50`, где докупка дополнительных пакетов недоступна даже через `owner`."
+      ],
+      "remediation_steps": [
+        "Удалите из `labels` все уникальные пользовательские и транзакционные идентификаторы, оставив только измерения с малым конечным множеством значений (`region`, `service`, `http_status`); высококардинальные атрибуты отправляйте в `properties` событий через `POST /v2/events`.",
+        "На тарифах `Growth` (до `2,000` рядов по `$15/мес` за пакет `100`) и `Scale` (до `50,000` рядов по `$10/мес` за пакет `100`) подключите дополнительные пакеты активных серий.",
+        "На плане `Starter` сократите кардинальность ниже `50` рядов либо попросите единственного `owner` выполнить апгрейд до `Growth` (`500` включено, до `2,000`) или `Scale` (`5,000` включено, до `50,000`)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_METRIC_CARDINALITY_LIMIT",
+          "http_status": 422,
+          "message": "Active custom metric time-series cardinality limit reached for workspace plan.",
+          "request_id": "req_01J9CARDLIM005"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_PAYLOAD_TOO_LARGE",
+      "http_status": 413,
+      "retryable": false,
+      "category": "payload_validation",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Объём тела HTTP-запроса в байтах для одного события или целого пакета превышает ограничение текущего тарифного плана. Предел размера одного события составляет `64 KB` на `Starter`, `256 KB` на `Growth` и `1 MB` (`1,024 KB`) на `Scale`. Максимальный размер пакетного запроса ограничен значением `512 KB` на `Starter`, `4 MB` на `Growth` и `10 MB` на `Scale`; любое превышение немедленно отклоняется с кодом HTTP `413` `ERR_PAYLOAD_TOO_LARGE`.",
+      "root_causes": [
+        "Внутри поля `properties` события сериализованы тяжёлые JSON-дампы, целые HTML-документы, длинные стектрейсы или base64-вложения, превышающие лимит одиночного события `64 KB`/`256 KB`/`1 MB`.",
+        "Пакет в `POST /v2/events/batch` или `POST /v2/metrics/ingest` укладывается в допустимое количество записей, но по суммарному объёму байт выходит за порог `512 KB`/`4 MB`/`10 MB`.",
+        "Клиентский батчер формирует пачки только по счётчику длины массива `events[]`, не измеряя фактический размер сериализованного JSON-буфера в байтах."
+      ],
+      "remediation_steps": [
+        "Ограничьте и усекайте длинные строковые атрибуты в `properties` на стороне отправителя до сериализации, чтобы каждое событие гарантированно оставалось в пределах `64 KB` (`Starter`), `256 KB` (`Growth`) или `1 MB` (`Scale`).",
+        "Настройте в батчере двойную проверку — как по числу элементов (`100`/`500`/`1,000`), так и по объёму байт с безопасным запасом относительно `512 KB` / `4 MB` / `10 MB`.",
+        "Чётко различайте ошибки валидации: превышение байтового размера возвращает HTTP `413` `ERR_PAYLOAD_TOO_LARGE`, тогда как превышение количества элементов в массиве — HTTP `422` `ERR_BATCH_COUNT_EXCEEDED`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_PAYLOAD_TOO_LARGE",
+          "http_status": 413,
+          "message": "Event or batch payload byte size exceeds plan limit.",
+          "request_id": "req_01J9PAYLOAD006"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_BATCH_COUNT_EXCEEDED",
+      "http_status": 422,
+      "retryable": false,
+      "category": "payload_validation",
+      "affected_endpoints": [
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Число элементов в массиве `events[]` (или пакете серий/точек метрик) за один HTTP-вызов превышает потолок, установленный для вашего тарифа. Допустимое количество событий в одном батче: до `100` на `Starter`, до `500` на `Growth` и до `1,000` на `Scale`. В отличие от превышения байтового размера (`ERR_PAYLOAD_TOO_LARGE`, HTTP `413`), превышение счётчика элементов отклоняет весь пакет целиком со статусом HTTP `422` `ERR_BATCH_COUNT_EXCEEDED`.",
+      "root_causes": [
+        "Фоновый воркер или консьюмер очереди выгружает за один запрос `POST /v2/events/batch` массив длиннее `100` (`Starter`), `500` (`Growth`) или `1,000` (`Scale`) записей.",
+        "После перехода воркспейса на более низкий тариф (например, с `Growth` на `Starter`) в конфигурации продюсера остался прежний размер пачки `500` вместо допустимых `100`.",
+        "Логика формирования пачек ограничивает лишь суммарный объём JSON в килобайтах (`512 KB`/`4 MB`/`10 MB`), но не проверяет длину массива перед отправкой."
+      ],
+      "remediation_steps": [
+        "Разбивайте исходящий массив на чанки строго в границах лимита тарифа: максимум `100` событий на `Starter`, `500` на `Growth` и `1,000` на `Scale` (одновременно контролируя байтовый предел `512 KB`/`4 MB`/`10 MB`).",
+        "При использовании официальных SDK (`cloudpulse-sdk >= 2.4.0`, `@cloudpulse/node >= 3.2.0`, `github.com/cloudpulse-io/cloudpulse-go/v2 >= v2.1.0`) задайте корректный параметр `max_batch_size` в настройках клиента.",
+        "Помните, что режим частичного успеха HTTP `207 Multi-Status` срабатывает только после прохождения батчем проверок длины `events[]` и объёма тела; нарезая отклонённый батч на части заново, генерируйте свежий уникальный `Idempotency-Key` для каждого фрагмента."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_BATCH_COUNT_EXCEEDED",
+          "http_status": 422,
+          "message": "Batch element count exceeds plan limit (100 Starter, 500 Growth, 1,000 Scale).",
+          "request_id": "req_01J9BATCHCNT007"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_SCHEMA_VALIDATION_FAILED",
+      "http_status": 422,
+      "retryable": false,
+      "category": "payload_validation",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest",
+        "POST /v2/privacy/deletions"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Структура JSON-запроса нарушает контракт схемы CloudPulse API v2. При обращении к одиночным эндпоинтам отклоняется весь запрос целиком с HTTP `422` `ERR_SCHEMA_VALIDATION_FAILED`; при работе с `POST /v2/events/batch` при валидной внешней обёртке возможен частичный успех HTTP `207 Multi-Status`, где корректные элементы сохраняются, а ошибочные возвращаются в массиве `errors[]`. Отдельно строго проверяется глубина вложенности объекта `properties` — не более `16` уровней.",
+      "root_causes": [
+        "В payload отсутствует обязательное поле схемы: `event_name`, `timestamp` или хотя бы один идентификатор `user_id`/`anonymous_id` в событии; `metric_name`/`metric_type`/`points` в метриках; `subject_type`/`subject_id`/`reason` в запросе GDPR-удаления `POST /v2/privacy/deletions`.",
+        "Глубина вложенных JSON-объектов внутри поля `properties` превышает максимально разрешённые `16` уровней, что гарантированно отклоняет запись при валидации схемы.",
+        "Переданы несовместимые типы данных (например, строка вместо числа `value` в метриках, массив вместо JSON-объекта `properties`, неверный `metric_type` вне `gauge|counter|histogram`) либо синтаксически битый JSON при заголовке `Content-Type: application/json`."
+      ],
+      "remediation_steps": [
+        "Сверьте payload со схемами `standard_business_event_v2`, `metric_timeseries_batch_v2` или `privacy_deletion_request_v2` и проверьте обязательное наличие заголовка `Content-Type: application/json` и валидной JSON-разметки.",
+        "Ограничьте глубину вложенности `properties` до `<= 16` уровней с помощью уплощения или предварительной санитизации вложенных структур перед сериализацией и отправкой в API v2.",
+        "При получении HTTP `207 Multi-Status` в `POST /v2/events/batch` разберите массив `errors[]` точечно: исправьте только отклонённые события и отправьте их повторно с новым `Idempotency-Key` (действует `24h`), не дублируя уже принятые записи; для ошибок временного коридора дополнительно проверяйте код `ERR_TIMESTAMP_OUT_OF_RANGE`."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_SCHEMA_VALIDATION_FAILED",
+          "http_status": 422,
+          "message": "Payload schema validation failed: properties nesting exceeds 16 levels or required field missing.",
+          "request_id": "req_01J9SCHEMAVAL008"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_TIMESTAMP_OUT_OF_RANGE",
+      "http_status": 422,
+      "retryable": false,
+      "category": "payload_validation",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Значение поля `timestamp` в событии или точке временного ряда метрики выходит за допустимый диапазон приёма CloudPulse: от `-72h` в прошлое до `+15m` в будущее относительно текущего серверного времени UTC. Записи за пределами этого коридора отклоняются с HTTP `422` `ERR_TIMESTAMP_OUT_OF_RANGE`, а внутри пакетного вызова `POST /v2/events/batch` перечисляются в массиве `errors[]` частичного ответа HTTP `207 Multi-Status`, не блокируя валидные события.",
+      "root_causes": [
+        "Системные часы на сервере, контейнере или клиентском устройстве ушли вперёд более чем на `+15m` из-за отсутствующей или сбившейся синхронизации NTP.",
+        "После длительного простоя сети, исчерпания квоты или блокировки за неуплату (`ERR_BILLING_PAYMENT_PAST_DUE`) клиентская очередь пытается отправить накопленные исторические события старше `-72h`.",
+        "Ошибка форматирования даты: передано локальное время без смещения часового пояса (распознано как UTC со сдвигом на несколько часов) либо перепутаны секунды с миллисекундами."
+      ],
+      "remediation_steps": [
+        "Настройте постоянную синхронизацию времени через NTP на всех узлах-отправителях, чтобы гарантированно исключить уход системных часов за предел `+15m` в будущее относительно UTC.",
+        "В локальных дисках и очередях буферизации отфильтровывайте события старше `-72h` перед формированием пакета для `POST /v2/events/batch`, чтобы не вызывать частичные отказы `207 Multi-Status` и лишние повторы.",
+        "Передавайте `timestamp` строго в формате ISO-8601 UTC с суффиксом `Z` (например, `2026-10-15T12:00:00Z`) и добавьте локальную пре-валидацию коридора `-72h`..`+15m` до отправки в API; не путайте это правило приёма событий с 300-секундным окном проверки подписи исходящих вебхуков `X-CloudPulse-Timestamp` (`ERR_WEBHOOK_TIMESTAMP_SKEW`)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_TIMESTAMP_OUT_OF_RANGE",
+          "http_status": 422,
+          "message": "Event timestamp must be within -72h in the past and +15m in the future.",
+          "request_id": "req_01J9TSRANGE009"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_IDEMPOTENCY_CONFLICT",
+      "http_status": 409,
+      "retryable": false,
+      "category": "idempotency",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest",
+        "POST /v2/privacy/deletions"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Заголовок `Idempotency-Key` уже был зарегистрирован сервером CloudPulse в течение последних `24h`, однако поступивший запрос обладает иным SHA-256 хэшем тела. Платформа сохраняет привязку `Idempotency-Key` к SHA-256 контрольной сумме payload ровно на `24` часа: повтор абсолютно идентичных байтов безопасно возвращает исходный результат без дублирования данных, тогда как любое изменение тела запроса под прежним ключом отклоняется с HTTP `409` `ERR_IDEMPOTENCY_CONFLICT`.",
+      "root_causes": [
+        "В клиентском коде захардкожен статический `Idempotency-Key` либо ключ генерируется по неуникальному атрибуту (например, только по `user_id`), повторяясь на разных бизнес-событиях.",
+        "Механизм ретраев после `503 ERR_INGEST_QUEUE_BACKPRESSURE`, `429 ERR_RATE_LIMIT_RPS` или сетевого таймаута заново сериализует JSON (меняет порядок ключей или перезаписывает `timestamp`), сохраняя прежний `Idempotency-Key`.",
+        "После частичного ответа `207 Multi-Status` клиент удалил ошибочные элементы из массива `events[]` и повторил отправку сокращённого батча с тем же заголовком `Idempotency-Key`."
+      ],
+      "remediation_steps": [
+        "Генерируйте уникальный UUID или ULID для заголовка `Idempotency-Key` строго один раз на каждый логический запрос до сериализации JSON и первой попытки отправки по сети, сохраняя его на время ретраев.",
+        "При выполнении ретраев (после `429 ERR_RATE_LIMIT_RPS` или `503 ERR_INGEST_QUEUE_BACKPRESSURE`) отправляйте побитово неизменный буфер байт тела запроса без повторного вызова JSON-сериализатора и без обновления поля `timestamp`.",
+        "При отправке нового или отфильтрованного батча после разбора ошибок `207 Multi-Status` или `422` обязательно генерируйте свежий `Idempotency-Key`, не пересекающийся с ключами за последние `24h`, а если повторы не требуются, не используйте повторно прежние идентификаторы."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_IDEMPOTENCY_CONFLICT",
+          "http_status": 409,
+          "message": "Idempotency-Key was already used within the last 24h with a different request body SHA-256.",
+          "request_id": "req_01J9IDEMCONF010"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_LEGACY_V1_DISABLED",
+      "http_status": 410,
+      "retryable": false,
+      "category": "api_versioning",
+      "affected_endpoints": [
+        "POST /v1/track"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Устаревший эндпоинт `POST /v1/track` недоступен и навсегда отключён со статусом HTTP `410 Gone` (`ERR_LEGACY_V1_DISABLED`). Маршрут `POST /v1/track` переведён в статус deprecated начиная с `2026-06-01`, а полный sunset назначен на `2027-01-15`. Все воркспейсы, созданные после `2026-09-01`, получают `ERR_LEGACY_V1_DISABLED` сразу; воркспейсы, созданные до `2026-09-01`, до даты sunset видят в ответах заголовки `Deprecation: true` и `Sunset: Fri, 15 Jan 2027 00:00:00 GMT`.",
+      "root_causes": [
+        "Новый воркспейс создан после `2026-09-01`, но приложение или унаследованный скрипт по-прежнему отправляет события на устаревший маршрут `POST /v1/track`.",
+        "Интеграция не была мигрирована на API v2 к моменту окончательного отключения legacy v1 (`2027-01-15`), несмотря на заголовки предупреждения `Deprecation: true` и `Sunset`.",
+        "В одном из микросервисов, фоновых задач или конфигов прокси сохранился жёстко прописанный путь `/v1/track` вместе со старым способом авторизации через заголовок `X-API-Key`."
+      ],
+      "remediation_steps": [
+        "Переведите все вызовы с `POST /v1/track` на современные маршруты API v2: `POST /v2/events` (одиночное событие) или `POST /v2/events/batch` (пакеты до `100` событий на `Starter`, `500` на `Growth`, `1,000` на `Scale`) на хосте `https://api.cloudpulse.io` (или `https://eu-central.api.cloudpulse.io` на `Scale`).",
+        "Обязательно замените заголовок `X-API-Key` на `Authorization: Bearer <cp_live_...>` (иначе получите HTTP `401` `ERR_AUTH_HEADER_INVALID`) и приведите тело события к схеме `standard_business_event_v2`.",
+        "Обновите зависимости до официальных SDK v2: `cloudpulse-sdk >= 2.4.0` (Python 3.10+), `@cloudpulse/node >= 3.2.0` (Node 18+) или `github.com/cloudpulse-io/cloudpulse-go/v2 >= v2.1.0` (Go 1.21+) и перепроверьте все интеграции до даты sunset."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_LEGACY_V1_DISABLED",
+          "http_status": 410,
+          "message": "Legacy endpoint POST /v1/track is disabled for this workspace. Migrate to POST /v2/events.",
+          "request_id": "req_01J9LEGACYV1011"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_INGEST_QUEUE_BACKPRESSURE",
+      "http_status": 503,
+      "retryable": true,
+      "category": "service_availability",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Конвейер приёма данных CloudPulse испытывает временную перегрузку очереди и активирует защитный backpressure, возвращая HTTP `503` `ERR_INGEST_QUEUE_BACKPRESSURE` вместе с заголовком `Retry-After`. Эта ошибка полностью безопасна для повторных попыток: например, во время инцидента `INC-2026-009` (`2026-08-19` в регионе `eu-central`, отставание `lag 42 мин`, длительность `54` минуты) клиенты с корректным backoff и `Idempotency-Key` доставили все события без потерь.",
+      "root_causes": [
+        "Кратковременное отставание конвейера приёма (ingestion pipeline lag) в регионе `us-east` (`https://api.cloudpulse.io`) или `eu-central` (`https://eu-central.api.cloudpulse.io`) вследствие аномальных всплесков трафика или деградации внутренних брокеров сообщений.",
+        "Массовый одновременный сброс накопленных локальных очередей множеством клиентов без плавного троттлинга сразу после восстановления сетевой связности.",
+        "Неконтролируемые мгновенные ретраи без соблюдения паузы и jitter, усиливающие пиковое давление на приёмные узлы."
+      ],
+      "remediation_steps": [
+        "Обязательно считывайте заголовок `Retry-After` из ответа HTTP `503` и выдерживайте указанную задержку, дополняя её экспоненциальным backoff со случайным jitter до возвращения HTTP `200`/`202`.",
+        "Сохраняйте события в надёжной локальной очереди или на диске и при повторах передавайте побитово те же байты с прежним `Idempotency-Key` (`24h`), следя за тем, чтобы `timestamp` оставался в окне `-72h`..`+15m`.",
+        "Следите за статус-страницей; помните, что заявки на SLA-кредит (для `Growth` при uptime `<99.9%` — `10%` кредит и `<99.0%` — `25%`; для `Scale` `<99.95%` — `10%`, `<99.5%` — `25%`, `<99.0%` — `50%`) подаются не позднее `15 business days` после окончания расчётного месяца (в инциденте `INC-2026-009` SLA-кредит для `Scale` в `eu-central` применён автоматически)."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_INGEST_QUEUE_BACKPRESSURE",
+          "http_status": 503,
+          "message": "Ingestion queue backpressure active. Retry with the same Idempotency-Key after Retry-After.",
+          "retry_after_seconds": 15,
+          "request_id": "req_01J9BACKPRES012"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_BILLING_PAYMENT_PAST_DUE",
+      "http_status": 402,
+      "retryable": true,
+      "category": "quotas_and_billing",
+      "affected_endpoints": [
+        "POST /v2/events",
+        "POST /v2/events/batch",
+        "POST /v2/metrics/ingest"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Приём событий и метрик временно приостановлен с HTTP `402` `ERR_BILLING_PAYMENT_PAST_DUE` на `15+` день просрочки оплаты счёта. CloudPulse применяет строго предсказуемый поэтапный график (Past-Due Billing Timeline): в дни `1–7` просрочки в UI показывается предупреждающий баннер и отправляется уведомление `owner` (приём и управление работают в штатном режиме); в дни `8–14` блокируются мутации управления (создание ключей, вебхуков, приглашения), приём продолжается; с дня `15+` останавливается весь приём данных.",
+      "root_causes": [
+        "Срок действия привязанной карты истёк либо платёж по выставленному инвойсу был отклонён, и задолженность не погашена за `14` дней льготного периода.",
+        "Предупреждающие письма на адрес электронной почты роли `owner` и баннер в веб-интерфейсе в течение дней `1–14` остались без реакции.",
+        "Повторная попытка автоматического списания завершилась отказом банка (недостаточно средств, лимиты по карте или требование 3-D Secure), а резервный платёжный метод не задан."
+      ],
+      "remediation_steps": [
+        "Попросите единственного `owner` воркспейса войти в раздел биллинга и оплатить просроченный инвойс или обновить платёжный метод (ролям `admin`, `developer` и `viewer` попытка редактировать платежи вернёт HTTP `403` `ERR_RBAC_OWNER_REQUIRED`).",
+        "Сразу после успешного подтверждения оплаты автоматическая разблокировка приёма событий, метрик и мутаций управления происходит в течение `60s` без необходимости обращения в поддержку.",
+        "Возобновите выгрузку локально буферизованных событий и метрик в `POST /v2/events/batch` и `POST /v2/metrics/ingest`, предварительно отфильтровав записи с `timestamp` старше `-72h`, чтобы не получить `ERR_TIMESTAMP_OUT_OF_RANGE`, и используйте постоянный `Idempotency-Key` при повторах."
+      ],
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_BILLING_PAYMENT_PAST_DUE",
+          "http_status": 402,
+          "message": "Workspace billing is 15+ days past due. Ingestion paused until owner completes payment.",
+          "request_id": "req_01J9PASTDUE013"
+        }
+      }
+    },
+    {
+      "error_code": "ERR_WEBHOOK_ENDPOINT_DISABLED",
+      "http_status": 409,
+      "retryable": false,
+      "category": "webhooks",
+      "affected_endpoints": [
+        "POST /v2/webhooks/{endpoint_id}/dlq/replay",
+        "PATCH /v2/webhooks/{endpoint_id}"
+      ],
+      "applies_to_plans": [
+        "Starter",
+        "Growth",
+        "Scale"
+      ],
+      "summary": "Эндпоинт вебхука переведён в статус `auto_disabled`, поэтому доставка новых уведомлений и реплей через `POST /v2/webhooks/{endpoint_id}/dlq/replay` отклоняются с HTTP `409` `ERR_WEBHOOK_ENDPOINT_DISABLED`. Отключение наступает после серии подряд ошибок (`25` на `Starter`, `50` на `Growth`, `100` на `Scale`) либо мгновенно с 1-й попытки при HTTP `410` (`ERR_WEBHOOK_GONE_410`). Смежные коды этого домена: `ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED` (редиректы `301`/`302`/`307`/`308` не выполняются), `ERR_WEBHOOK_TLS_HANDSHAKE` (сбой TLS после 3 попыток), `ERR_WEBHOOK_SIGNATURE_MISMATCH` (расхождение `HMAC-SHA256`), `ERR_WEBHOOK_TIMESTAMP_SKEW` (`|now - ts| > 300s`, как в `INC-2026-012`) и `ERR_DLQ_RETENTION_EXPIRED`.",
+      "root_causes": [
+        "Приёмник вернул HTTP `410` (`ERR_WEBHOOK_GONE_410`) либо отдал HTTP-редирект `301`/`302`/`307`/`308` (`ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED`).",
+        "Серия сетевых сбоев TLS (`ERR_WEBHOOK_TLS_HANDSHAKE`), таймаутов (`5s`/`10s`/`15s`) или кодов `400`/`401`/`403`/`404`/`405`/`422` (часто из-за `ERR_WEBHOOK_SIGNATURE_MISMATCH` при пересборке JSON вместо `raw_body` или `ERR_WEBHOOK_TIMESTAMP_SKEW`) достигла порога `25`/`50`/`100`."
+      ],
+      "remediation_steps": [
+        "Устраните ошибку на приёмнике: уберите `3xx`-редиректы, обновите TLS-цепочку, проверяйте `HMAC-SHA256(whsec, \"{timestamp}.{raw_body}\")` по сырым байтам `raw_body` и синхронизируйте NTP в пределах `300s`.",
+        "Включите live-вебхук через `POST /v2/webhooks/{endpoint_id}/enable` (доступно только `admin` и `owner`; `developer` получит `ERR_RBAC_ADMIN_REQUIRED`), после чего запустите `dlq/replay` на `Growth`/`Scale` до `ERR_DLQ_RETENTION_EXPIRED`."
+      ],
+      "related_subcodes": {
+        "ERR_WEBHOOK_GONE_410": "Ответ HTTP 410 немедленно переводит эндпоинт в `auto_disabled` с 1-й попытки доставки.",
+        "ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED": "HTTP-редиректы `301`, `302`, `307`, `308` никогда не выполняются CloudPulse и сразу считаются ошибкой.",
+        "ERR_WEBHOOK_TLS_HANDSHAKE": "Сбой TLS-рукопожатия после до 3 retryable-попыток соединения к эндпоинту приёмника.",
+        "ERR_WEBHOOK_SIGNATURE_MISMATCH": "Несовпадение `HMAC-SHA256` подписи из-за неверного `whsec_` или повторной сериализации JSON.",
+        "ERR_WEBHOOK_TIMESTAMP_SKEW": "Расхождение часов `|now - X-CloudPulse-Timestamp| > 300s` при валидации подписи вебхука.",
+        "ERR_DLQ_RETENTION_EXPIRED": "Срок хранения в DLQ истёк (`7 days` на `Growth`, `30 days` на `Scale`; на `Starter` DLQ отсутствует — `ERR_PLAN_FEATURE_RESTRICTED`)."
+      },
+      "example_response_payload": {
+        "error": {
+          "code": "ERR_WEBHOOK_ENDPOINT_DISABLED",
+          "http_status": 409,
+          "message": "Webhook endpoint is auto_disabled. Re-enable via POST /v2/webhooks/{endpoint_id}/enable before replaying DLQ.",
+          "request_id": "req_01J9WHKDIS014"
+        }
+      }
+    }
+  ]
+}

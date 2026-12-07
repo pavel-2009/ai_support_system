@@ -1,0 +1,81 @@
+[us_east_primary_region]
+region_id = "us-east"
+base_url = "https://api.cloudpulse.io"
+allowed_plans = ["Starter", "Growth", "Scale"]
+transport_protocol = "HTTPS"
+required_auth_header = "Authorization: Bearer <key>"
+deprecated_auth_header = "X-API-Key"
+core_ingest_endpoints = ["POST /v2/events", "POST /v2/events/batch", "POST /v2/metrics/ingest"]
+violation_error_code = "ERR_AUTH_HEADER_INVALID"
+description = """
+Конфигурация основного глобального региона CloudPulse us-east с базовым эндпоинтом https://api.cloudpulse.io, доступного на всех тарифах: Starter, Growth и Scale. Через этот узел обслуживаются все эндпоинты API v2: приём событий (POST /v2/events и POST /v2/events/batch), загрузка временных рядов метрик (POST /v2/metrics/ingest), управление вебхуками (GET/POST/PATCH/DELETE /v2/webhooks, /enable, /rotate-secret и /dlq/replay), управление ключами (GET/POST/DELETE /v2/keys и /rotate), чтение биллинг-счётчиков (GET /v2/billing/usage) и запросы асинхронного удаления персональных данных (POST /v2/privacy/deletions, до 72 часов).
+"""
+enforcement_notes = """
+Все подключения к https://api.cloudpulse.io выполняются по защищённому протоколу HTTPS (TLS 1.2+, предпочтительно TLS 1.3) с обязательным заголовком Authorization: Bearer <key> для ключей cp_live_<32_alnum>, cp_test_<32_alnum> и cp_mgmt_<32_alnum>. Использование устаревшего заголовка X-API-Key на маршрутах /v2/* отклоняется с HTTP 401 ERR_AUTH_HEADER_INVALID, передача секрета whsec_ в Bearer — с HTTP 401 ERR_AUTH_WRONG_TOKEN_TYPE, а отозванный ключ — с 401 ERR_AUTH_KEY_REVOKED за 15s (после grace_period_hours или emergency_revoke). Для всех официальных SDK регион us-east используется по умолчанию на каждом тарифе, а вызовы устаревшего POST /v1/track до 2027-01-15 получают заголовки Deprecation: true и Sunset (либо 410 ERR_LEGACY_V1_DISABLED после 2026-09-01).
+"""
+
+[eu_central_residency_region]
+region_id = "eu-central"
+base_url = "https://eu-central.api.cloudpulse.io"
+allowed_plans = ["Scale"]
+restricted_plans = ["Starter", "Growth"]
+gdpr_deletion_endpoint = "POST /v2/privacy/deletions"
+gdpr_execution_sla_hours = 72
+http_status_denied = 403
+related_incident_id = "INC-2026-009"
+violation_error_code = "ERR_REGION_NOT_ALLOWED"
+description = """
+Изолированный европейский регион резидентности данных eu-central с выделенным эндпоинтом https://eu-central.api.cloudpulse.io для локального хранения и обработки событий, временных рядов метрик и логов аудита (365 days) на территории ЕС. Регион eu-central предоставляется исключительно в рамках корпоративного тарифа Scale (с целевой доступностью 99.95% SLA, поддержкой 24/7 Slack + on-call и хранением событий 180 days или 365 days в Cold Archive за $150/мес) и поддерживает асинхронное GDPR-удаление данных субъектов через POST /v2/privacy/deletions со сроком исполнения до 72 часов, запускаемое ролями owner и admin.
+"""
+enforcement_notes = """
+Любой запрос к https://eu-central.api.cloudpulse.io от воркспейса на тарифе Starter или Growth немедленно отклоняется шлюзом с HTTP 403 ERR_REGION_NOT_ALLOWED. Перед понижением тарифа с Scale на Growth или Starter владелец (owner) обязан прекратить использование европейской резидентности eu-central и перенастроить SDK на глобальный узел https://api.cloudpulse.io. Надёжность конвейера региона подпадает под 99.95% SLA тарифа Scale (кредиты 10% <99.95%, 25% <99.5%, 50% <99.0%): во время инцидента INC-2026-009 (2026-08-19, задержка 42 минуты, частичный 503 ERR_INGEST_QUEUE_BACKPRESSURE в течение 54 минут) SLA-кредит клиентам Scale в eu-central был начислен автоматически без подачи заявки за 15 business days.
+"""
+
+[static_egress_ips_scale]
+allowed_plans = ["Scale"]
+restricted_plans = ["Starter", "Growth"]
+egress_ipv4_cidrs = ["185.220.44.12/32", "185.220.44.13/32"]
+applies_to_traffic = "outbound_webhook_delivery"
+http_status_denied = 403
+violation_error_code = "ERR_PLAN_FEATURE_RESTRICTED"
+description = """
+Выделенный пул статических исходящих IP-адресов доставки вебхуков CloudPulse для корпоративных межсетевых экранов (firewalls) и строгих списков сетевых разрешений на стороне приёмника клиента. Фиксированные IPv4-адреса 185.220.44.12/32 и 185.220.44.13/32 гарантируются для всех исходящих live- и test-webhook вызовов (включая плановые ретраи до 12 попыток за 72h, ручной реплей из DLQ за 30 days через POST /v2/webhooks/{endpoint_id}/dlq/replay и проверку после восстановления из auto_disabled) исключительно для воркспейсов на плане Scale, позволяя надёжно ограничить входящий трафик приёмника без риска случайной блокировки после масштабирования воркеров.
+"""
+enforcement_notes = """
+На планах Starter и Growth функция статических egress IP не поддерживается: любая попытка активировать выделенный egress при создании или изменении вебхука через POST или PATCH /v2/webhooks отклоняется с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED. При настройке сетевого экрана для Scale-воркспейса администратор (owner или admin) обязан внести в разрешающий список оба адреса 185.220.44.12/32 и 185.220.44.13/32 до запуска трафика, чтобы исключить частичные таймауты (15s на Scale) и переход эндпоинта в auto_disabled после 100 подряд сбоев (409 ERR_WEBHOOK_ENDPOINT_DISABLED; повторное включение выполняется через /enable). Дополнительно следует сочетать IP-фильтрацию с проверкой подписи X-CloudPulse-Signature-256 (HMAC-SHA256) и клиентским сертификатом mTLS.
+"""
+
+[key_ip_allowlist_policy]
+config_attribute = "allowed_cidrs"
+allowed_plans = ["Scale"]
+restricted_plans = ["Starter", "Growth"]
+management_roles = ["owner", "admin"]
+emergency_revoke_propagation_seconds = 15
+plan_denied_http_status = 403
+ip_denied_http_status = 403
+plan_error_code = "ERR_PLAN_FEATURE_RESTRICTED"
+violation_error_code = "ERR_AUTH_IP_NOT_ALLOWED"
+description = """
+Политика сетевой привязки API-ключей (allowed_cidrs) для ограничения входящих запросов к API v2 по IPv4-адресам и CIDR-подсетям отправителя. Параметр allowed_cidrs задаётся индивидуально для ключей cp_live_<32_alnum>, cp_test_<32_alnum> или cp_mgmt_<32_alnum> исключительно на тарифе Scale (лимит до 100 ключей, из них до 20 cp_mgmt_) и управляется только ролями owner и admin через маршруты /v2/keys. При плановой ротации через POST /v2/keys/{key_id}/rotate по умолчанию действует grace_period_hours = 24, а на Scale допускается до 168 часов (против 24 и 72 на Starter и Growth).
+"""
+enforcement_notes = """
+Попытка задать allowed_cidrs на тарифах Starter или Growth блокируется с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED, попытка роли developer управлять ключами cp_live_ или cp_mgmt_ — с HTTP 403 ERR_RBAC_ROLE_FORBIDDEN (а попытка использовать cp_test_ на /v2/keys — с ERR_KEY_SCOPE_INSUFFICIENT), а передача grace_period_hours сверх лимита плана — с HTTP 422 ERR_KEY_GRACE_PERIOD_EXCEEDED. Если запрос к API v2 на Scale приходит с IP-адреса вне списка allowed_cidrs ключа, доступ немедленно отклоняется с HTTP 403 ERR_AUTH_IP_NOT_ALLOWED. При компрометации узла или утечке ключа экстренный отзыв (DELETE /v2/keys/{key_id} или emergency_revoke: true) распространяется на все edge-узлы в течение 15 секунд, возвращая HTTP 401 ERR_AUTH_KEY_REVOKED.
+"""
+
+[webhook_mtls_and_tls_policy]
+min_tls_version = "1.2"
+preferred_tls_version = "1.3"
+tls_handshake_max_attempts = 3
+mtls_allowed_plans = ["Scale"]
+mtls_restricted_plans = ["Starter", "Growth"]
+follow_http_redirects = false
+disallowed_redirect_statuses = [301, 302, 307, 308]
+tls_error_code = "ERR_WEBHOOK_TLS_HANDSHAKE"
+redirect_error_code = "ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED"
+violation_error_code = "ERR_PLAN_FEATURE_RESTRICTED"
+description = """
+Требования транспортной безопасности TLS и взаимной аутентификации mTLS для исходящей доставки вебхуков CloudPulse. Все исходящие подключения к целевым HTTPS-приёмникам используют протокол не ниже TLS 1.2 (предпочтительно TLS 1.3), а при временных ошибках согласования шифрования или проверки цепочки сертификатов выполняют до 3 попыток TLS-рукопожатия. Двусторонняя проверка клиентского сертификата mTLS доступна исключительно на тарифе Scale в сочетании со статическими egress IP 185.220.44.12/32 и 185.220.44.13/32, таймаутом 15s и заголовками подписи X-CloudPulse-Signature-256 (включая 12-часовое окно ротации v1=<new_hex>,v0=<old_hex>).
+"""
+enforcement_notes = """
+Попытка включить mTLS на тарифах Starter или Growth отклоняется с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED. При сбое проверки сертификата приёмника после 3 попыток рукопожатия доставка фиксирует ошибку ERR_WEBHOOK_TLS_HANDSHAKE и переходит в экспоненциальный backoff (с разбросом ±15% jitter). Политикой безопасности категорически запрещено следование по HTTP-редиректам 301, 302, 307 и 308: такой ответ сразу считается фатальным отказом ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED без повторов и инкрементирует счётчик ошибок до auto_disabled (порог 25, 50 или 100 подряд сбоев; для 410 Gone — ERR_WEBHOOK_GONE_410 с 1-й попытки, восстановление через POST /v2/webhooks/{endpoint_id}/enable ролью owner или admin).
+"""

@@ -1,0 +1,184 @@
+catalog_info:
+  product: "CloudPulse"
+  billing_currency: "USD"
+  api_version: "v2"
+  supported_plans: ["Starter", "Growth", "Scale"]
+  primary_endpoint: "https://api.cloudpulse.io"
+  eu_endpoint: "https://eu-central.api.cloudpulse.io"
+  sla_credit_claim_window_business_days: 15
+  past_due_warning_days: "1-7"
+  past_due_mutation_freeze_days: "8-14"
+  past_due_ingestion_stop_day: 15
+  past_due_auto_unblock_seconds: 60
+  violation_error_code: "ERR_BILLING_PAYMENT_PAST_DUE"
+  description: |-
+    Тарифный каталог B2B SaaS-платформы CloudPulse для облачного мониторинга, приёма бизнес-событий, временных рядов метрик и маршрутизации вебхуков. Тарифы Starter, Growth и Scale рассчитываются исключительно в USD с помесячной оплатой или годовой подпиской со скидкой, а расчётный цикл квот сбрасывается в 00:00 UTC дня цикла. Глобальный узел us-east (https://api.cloudpulse.io) открыт на всех тарифах, а региональный узел eu-central (https://eu-central.api.cloudpulse.io) доступен только на Scale. В API v2 также работают GDPR-удаления POST /v2/privacy/deletions (до 72h), заменяя устаревший маршрут POST /v1/track (deprecated с 2026-06-01, отключение 2027-01-15).
+  enforcement_notes: |-
+    Заявки на SLA-кредит принимаются не позднее 15 business days после окончания расчётного месяца. Все ключи разделены по префиксам: cp_live_<32_alnum> (боевой приём), cp_test_<32_alnum> (песочница 50 RPS и 100,000 событий/сутки без расхода платной квоты), cp_mgmt_<32_alnum> (автоматизация управления) и whsec_<40_hex> (проверка подписи вебхуков). При просрочке оплаты в дни 1–7 показываются баннер в UI и письмо роли owner, а приём и управление работают; в дни 8–14 блокируются мутации управления (новые ключи, вебхуки, приглашения); с дня 15+ приём событий и метрик останавливается с HTTP 402 ERR_BILLING_PAYMENT_PAST_DUE и автоматически разблокируется за 60s после оплаты ролью owner.
+
+starter_plan:
+  plan_name: "Starter"
+  monthly_price_usd: 49
+  annual_price_per_month_usd: 39
+  included_events_per_month: 1000000
+  overage_allowed: false
+  spending_cap_supported: false
+  custom_metrics_series_limit: 50
+  live_rps_sustained: 100
+  live_rps_burst_10s: 150
+  max_event_payload_kb: 64
+  max_batch_events: 100
+  max_batch_payload_kb: 512
+  retention_events_days: 14
+  retention_metrics_raw_days: 7
+  retention_metrics_rollup_1m_days: 30
+  retention_audit_logs_days: 7
+  max_active_webhook_endpoints: 3
+  webhook_timeout_seconds: 5
+  webhook_max_retries: 5
+  webhook_retry_window_hours: 2
+  webhook_auto_disable_failures: 25
+  webhook_dlq_retention_days: 0
+  max_api_keys: 5
+  max_mgmt_keys: 0
+  max_key_grace_period_hours: 24
+  allowed_cidrs_supported: false
+  eu_residency_supported: false
+  mtls_and_static_egress_supported: false
+  included_seats: 5
+  sso_scim_supported: false
+  target_uptime_percent: 99.5
+  sla_credits_eligible: false
+  support_response_sla: "24 business hours (Email/Chat)"
+  violation_error_code: "ERR_QUOTA_HARD_LIMIT_EXCEEDED"
+  description: |-
+    Базовый тариф Starter ($49/мес или $39/мес при годовом плане) для команд до 5 seats без SSO. Включает 1,000,000 событий в месяц с жёстким лимитом без Pay-As-You-Go оверэйджа, 50 рядов custom metrics без докупки, 100/150 RPS (10s burst), 64 KB на событие, батчи 100 событий / 512 KB, хранение событий 14 days, метрик 7/30 days и audit logs 7 days. Поддержка Email/Chat отвечает за 24 business hours, целевой uptime 99.5% без SLA-кредитов.
+  enforcement_notes: |-
+    На 100% месячной квоты API возвращает HTTP 429 ERR_QUOTA_HARD_LIMIT_EXCEEDED до сброса в 00:00 UTC дня цикла или апгрейда. Превышение 50 рядов метрик даёт HTTP 422 ERR_METRIC_CARDINALITY_LIMIT. Опции spending_cap_usd, cp_mgmt_, DLQ вебхуков, allowed_cidrs и mTLS отклоняются с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED, запрос к eu-central — с ERR_REGION_NOT_ALLOWED, а grace_period_hours > 24 при ротации ключа — с HTTP 422 ERR_KEY_GRACE_PERIOD_EXCEEDED.
+
+growth_plan:
+  plan_name: "Growth"
+  monthly_price_usd: 249
+  annual_price_per_month_usd: 199
+  included_events_per_month: 15000000
+  overage_allowed: true
+  overage_per_million_usd: 18
+  overage_step_100k_usd: 1.8
+  spending_cap_supported: true
+  emergency_grace_buffer_supported: false
+  custom_metrics_series_included: 500
+  custom_metrics_series_max: 2000
+  custom_metrics_pack_100_usd: 15
+  live_rps_sustained: 1000
+  live_rps_burst_10s: 1500
+  max_event_payload_kb: 256
+  max_batch_events: 500
+  max_batch_payload_mb: 4
+  retention_events_days: 60
+  retention_metrics_raw_days: 30
+  retention_metrics_rollup_1m_days: 180
+  retention_audit_logs_days: 90
+  max_active_webhook_endpoints: 20
+  webhook_timeout_seconds: 10
+  webhook_max_retries: 8
+  webhook_retry_window_hours: 24
+  webhook_auto_disable_failures: 50
+  webhook_dlq_retention_days: 7
+  max_api_keys: 25
+  max_mgmt_keys: 3
+  max_key_grace_period_hours: 72
+  allowed_cidrs_supported: false
+  eu_residency_supported: false
+  mtls_and_static_egress_supported: false
+  included_seats: 25
+  google_workspace_oauth_included: true
+  saml_addon_usd: 75
+  scim_supported: false
+  sla_uptime_percent: 99.9
+  sla_credits: "10% (<99.9%), 25% (<99.0%)"
+  support_sla: "24/5 Priority (4h, P1 2h)"
+  violation_error_code: "ERR_QUOTA_SPENDING_CAP_REACHED"
+  description: |-
+    Тариф Growth ($249/мес или $199/мес при годовой оплате) рассчитан на 25 seats со встроенным Google Workspace OAuth и опцией SAML 2.0 за $75/мес без SCIM. Включены 15,000,000 событий/мес с Pay-As-You-Go оверэйджем $18 за 1M ($1.80 за шаг 100,000), 500 рядов метрик (до 2,000 пакетами по 100 за $15/мес), 20 вебхук-эндпоинтов с DLQ на 7 days и SLA 99.9% с поддержкой 24/5 Priority (4h, P1 2h).
+  enforcement_notes: |-
+    Роль owner настраивает spending_cap_usd; достижение капы останавливает приём с HTTP 429 ERR_QUOTA_SPENDING_CAP_REACHED. Разрешено до 25 ключей (до 3 cp_mgmt_); ротация с grace_period_hours > 72 даёт HTTP 422 ERR_KEY_GRACE_PERIOD_EXCEEDED. Реплей DLQ старше 7 days возвращает ERR_DLQ_RETENTION_EXPIRED, регион eu-central — ERR_REGION_NOT_ALLOWED, а allowed_cidrs и mTLS — ERR_PLAN_FEATURE_RESTRICTED. Мониторинг трат доступен через GET /v2/billing/usage.
+
+scale_plan:
+  plan_name: "Scale"
+  monthly_price_usd: 899
+  annual_price_per_month_usd: 749
+  included_events_per_month: 100000000
+  overage_allowed: true
+  overage_per_million_usd: 11
+  overage_step_100k_usd: 1.1
+  spending_cap_supported: true
+  emergency_grace_buffer_percent: 10
+  emergency_grace_buffer_hours: 24
+  custom_metrics_series_included: 5000
+  custom_metrics_series_max: 50000
+  custom_metrics_pack_100_usd: 10
+  live_rps_sustained: 5000
+  live_rps_burst_10s: 10000
+  max_event_payload_mb: 1
+  max_batch_events: 1000
+  max_batch_payload_mb: 10
+  retention_events_days: 180
+  cold_archive_addon_days: 365
+  cold_archive_addon_usd: 150
+  retention_metrics_raw_days: 90
+  retention_metrics_rollup_1m_days: 400
+  retention_audit_logs_days: 365
+  max_active_webhook_endpoints: 100
+  webhook_timeout_seconds: 15
+  webhook_max_retries: 12
+  webhook_retry_window_hours: 72
+  webhook_auto_disable_failures: 100
+  webhook_dlq_retention_days: 30
+  max_api_keys: 100
+  max_mgmt_keys: 20
+  max_key_grace_period_hours: 168
+  allowed_cidrs_supported: true
+  eu_residency_supported: true
+  mtls_and_static_egress_supported: true
+  static_egress_ips: ["185.220.44.12/32", "185.220.44.13/32"]
+  included_seats: 100
+  extra_seat_usd: 12
+  saml_and_scim_included: true
+  sla_uptime_percent: 99.95
+  sla_credits: "10% (<99.95%), 25% (<99.5%), 50% (<99.0%)"
+  support_sla: "24/7 Slack + on-call (30m P1, 2h P2)"
+  violation_error_code: "ERR_QUOTA_SPENDING_CAP_REACHED"
+  description: |-
+    Корпоративный тариф Scale ($899/мес или $749/мес при годовом плане) предоставляет 100,000,000 событий/мес с оверэйджем $11 за 1M ($1.10 за 100,000), 5,000 рядов метрик (до 50,000 по $10/мес за 100), 180 days хранения событий (аддон Cold Archive 365 days за $150/мес), 100 seats ($12/мес доп. место), SAML 2.0 + SCIM 2.0, регион eu-central, mTLS, статические IP и SLA 99.95% с поддержкой 24/7 Slack + on-call.
+  enforcement_notes: |-
+    Роль owner настраивает spending_cap_usd и флаг grace_buffer_enabled (+10% emergency grace buffer или до 24h), при исчерпании возвращается ERR_QUOTA_SPENDING_CAP_REACHED. Разрешено до 100 ключей (до 20 cp_mgmt_), grace_period_hours до 168 (иначе ERR_KEY_GRACE_PERIOD_EXCEEDED) и allowed_cidrs (чужой IP даёт ERR_AUTH_IP_NOT_ALLOWED). По истечении 30 days в DLQ реплей возвращает ERR_DLQ_RETENTION_EXPIRED.
+
+billing_addons_and_overage:
+  overage_increment_events: 100000
+  growth_overage_per_million_usd: 18
+  growth_overage_per_increment_usd: 1.8
+  scale_overage_per_million_usd: 11
+  scale_overage_per_increment_usd: 1.1
+  growth_metrics_pack_100_usd: 15
+  scale_metrics_pack_100_usd: 10
+  growth_saml_addon_usd: 75
+  scale_cold_archive_365d_usd: 150
+  scale_extra_seat_usd: 12
+  usage_endpoint: "GET /v2/billing/usage"
+  violation_error_code: "ERR_PLAN_FEATURE_RESTRICTED"
+  description: |-
+    Сводка правил тарификации перерасхода событий и подключаемых опций на планах Growth и Scale. Перерасход событий сверх включённой месячной квоты рассчитывается блоками по 100,000 событий: $1.80 за шаг ($18 за 1,000,000) на Growth и $1.10 за шаг ($11 за 1,000,000) на Scale. Пакеты по 100 активных рядов кастомных метрик стоят $15/мес на Growth (потолок 2,000 рядов) и $10/мес на Scale (потолок 50,000 рядов). На Growth доступен аддон SAML 2.0 за $75/мес, а на Scale — 365 days Cold Archive за $150/мес и дополнительные места команды по $12/мес. Трафик песочницы cp_test_ (до 100,000 событий/сутки) не расходует платную квоту.
+  enforcement_notes: |-
+    Текущие счётчики квоты, активные ряды метрик и начисленный оверэйдж считываются через GET /v2/billing/usage, доступный ролям owner и admin (read-only), а также ключам управления cp_mgmt_. На тарифе Starter любые аддоны и оверэйдж недоступны: попытка активации возвращает HTTP 403 ERR_PLAN_FEATURE_RESTRICTED, а превышение лимитов — ERR_QUOTA_HARD_LIMIT_EXCEEDED или ERR_METRIC_CARDINALITY_LIMIT. Подключать платные опции, менять spending_cap_usd, включать grace_buffer_enabled на Scale и обновлять платёжный метод вправе только owner (ERR_RBAC_OWNER_REQUIRED), а заявки на SLA-кредиты принимаются до 15 business days.
+
+plan_upgrade_and_downgrade_rules:
+  permitted_role: "owner"
+  quota_reset_utc: "00:00 UTC"
+  sla_credit_claim_business_days: 15
+  downgrade_precheck_resources: ["active_webhook_endpoints", "api_keys_total", "cp_mgmt_keys", "active_metric_series", "workspace_seats", "eu_central_residency", "key_allowed_cidrs", "mtls_and_scim_addons"]
+  forbidden_role_http_status: 403
+  violation_error_code: "ERR_RBAC_OWNER_REQUIRED"
+  description: |-
+    Регламент смены тарифного плана, пересчёта квот, просроченных платежей и урегулирования SLA-кредитов в CloudPulse. Изменять тариф, редактировать платёжные методы и инвойсы, настраивать spending_cap_usd и grace_buffer_enabled, подписывать DPA, передавать права владельца (через обязательную 2FA и 24-часовой security hold) и удалять воркспейс может исключительно единственный owner воркспейса. Повышение плана с Starter на Growth или Scale вступает в силу немедленно, сразу повышая лимиты RPS, потолки батчей, число вебхук-эндпоинтов, сроки хранения и доступ к европейскому узлу eu-central или ключам cp_mgmt_.
+  enforcement_notes: |-
+    Если роль admin или developer пытается сменить тариф или изменить платёжные параметры, API возвращает HTTP 403 ERR_RBAC_OWNER_REQUIRED. Перед понижением плана (downgrade) воркспейс обязан сократить ресурсы до квот целевого тарифа по активным вебхукам (3 или 20), ключам (5 или 25, включая 0 или 3 cp_mgmt_), активным рядам метрик (50 или 500) и местам (5 или 25), а также отключить опции Scale: eu-central, allowed_cidrs, mTLS, SCIM и Cold Archive. При просрочке оплаты в дни 8–14 мутации блокируются, с дня 15+ приём падает с 402 ERR_BILLING_PAYMENT_PAST_DUE (восстановление за 60s после оплаты owner), а претензии по SLA принимаются в течение 15 business days.

@@ -1,0 +1,109 @@
+live_ingestion_rps_limits:
+  key_prefix: "cp_live_"
+  protected_endpoints: ["POST /v2/events", "POST /v2/events/batch", "POST /v2/metrics/ingest"]
+  burst_window_seconds: 10
+  starter_sustained_rps: 100
+  starter_burst_rps: 150
+  growth_sustained_rps: 1000
+  growth_burst_rps: 1500
+  scale_sustained_rps: 5000
+  scale_burst_rps: 10000
+  http_status: 429
+  violation_error_code: "ERR_RATE_LIMIT_RPS"
+  description: |-
+    Лимиты частоты входящих HTTP-запросов в секунду (RPS) для production-ключей cp_live_<32_alnum> на эндпоинтах приёма POST /v2/events, POST /v2/events/batch и POST /v2/metrics/ingest. Для каждого тарифа заданы устойчивый (sustained) порог и кратковременный пиковый (burst) лимит в скользящем окне 10s: на Starter действует 100 RPS sustained и 150 RPS burst, на Growth — 1,000 RPS sustained и 1,500 RPS burst, а на Scale — 5,000 RPS sustained и 10,000 RPS burst. Production-трафик с ключами cp_live_ учитывается в месячной квоте событий, инициирует live-вебхуки и запускает правила оповещений.
+  enforcement_notes: |-
+    Ограничение RPS применяется на уровне всего воркспейса независимо от количества выпущенных ключей cp_live_ и региона (us-east или eu-central на Scale, тогда как обращение к eu-central на Starter и Growth сразу даёт 403 ERR_REGION_NOT_ALLOWED). При превышении устойчивого порога дольше окна 10s или при выходе за burst-потолок шлюз отклоняет лишние запросы с HTTP 429 ERR_RATE_LIMIT_RPS и заголовком Retry-After. Клиентам и SDK рекомендуется группировать события в пакеты через POST /v2/events/batch с заголовком Idempotency-Key (24h) и соблюдать задержку Retry-After; отозванные ключи отклоняются на edge за 15s с 401 ERR_AUTH_KEY_REVOKED.
+
+sandbox_cp_test_limits:
+  key_prefix: "cp_test_"
+  applies_to_all_plans: true
+  consumes_monthly_quota: false
+  sustained_rps_limit: 50
+  daily_events_cap: 100000
+  data_retention_days: 7
+  webhook_dispatch_mode: "test"
+  keys_endpoint_access: false
+  rps_error_code: "ERR_RATE_LIMIT_RPS"
+  daily_cap_error_code: "ERR_SANDBOX_DAILY_CAP"
+  violation_error_code: "ERR_KEY_SCOPE_INSUFFICIENT"
+  description: |-
+    Политика квотирования песочницы для ключей cp_test_<32_alnum>, действующая одинаково на тарифах Starter, Growth и Scale. Трафик с ключом cp_test_ полностью изолирован от производственного биллинга: он не расходует платную месячную квоту событий и Pay-As-You-Go оверэйдж, хранится ровно 7 days и инициирует исключительно test-вебхуки без запуска production-алертов и live-вебхуков. В ролевой модели RBAC разработчик (developer) имеет полный CRUD-доступ к ключам cp_test_ и test-вебхукам для безопасной отладки интеграций, а роли owner и admin могут выполнять плановую ротацию с параметром grace_period_hours (по умолчанию 24, максимум 24/72/168 по тарифам) и экстренный отзыв.
+  enforcement_notes: |-
+    Для всех ключей cp_test_ действуют фиксированные потолки независимо от оплаченного тарифа: скорость не выше 50 RPS (превышение возвращает HTTP 429 ERR_RATE_LIMIT_RPS с заголовком Retry-After) и суточный лимит 100,000 событий в день (превышение возвращает HTTP 429 ERR_SANDBOX_DAILY_CAP). Sandbox-ключ ограничен только приёмом и чтением тестовых данных: любая попытка обращения с cp_test_ к маршрутам /v2/keys немедленно блокируется с HTTP 403 ERR_KEY_SCOPE_INSUFFICIENT. Попытка передать в ротацию ключа значение grace_period_hours выше лимита плана возвращает HTTP 422 ERR_KEY_GRACE_PERIOD_EXCEEDED, а вызов /v2/* с заголовком X-API-Key вместо Authorization: Bearer — HTTP 401 ERR_AUTH_HEADER_INVALID.
+
+monthly_event_quotas_and_caps:
+  cycle_reset_time_utc: "00:00 UTC"
+  starter_included_events: 1000000
+  starter_hard_limit: true
+  growth_included_events: 15000000
+  growth_overage_per_1m_usd: 18
+  growth_overage_step_100k_usd: 1.8
+  scale_included_events: 100000000
+  scale_overage_per_1m_usd: 11
+  scale_overage_step_100k_usd: 1.1
+  scale_grace_buffer_percent: 10
+  scale_grace_buffer_max_hours: 24
+  starter_error_code: "ERR_QUOTA_HARD_LIMIT_EXCEEDED"
+  spending_cap_error_code: "ERR_QUOTA_SPENDING_CAP_REACHED"
+  violation_error_code: "ERR_QUOTA_HARD_LIMIT_EXCEEDED"
+  description: |-
+    Месячные квоты событий для production-ключей cp_live_ и правила защиты бюджета через параметр spending_cap_usd. На плане Starter включено 1,000,000 событий в месяц на условиях жёсткого лимита без оверэйджа. На Growth включено 15,000,000 событий с Pay-As-You-Go оверэйджем $18 за 1,000,000 (шаг 100,000 = $1.80), а на Scale — 100,000,000 событий с оверэйджем $11 за 1,000,000 (шаг 100,000 = $1.10). На Scale дополнительно доступен опциональный 10% emergency grace buffer (grace_buffer_enabled). Отслеживание счётчиков и накопленного оверэйджа выполняется через GET /v2/billing/usage.
+  enforcement_notes: |-
+    На Starter достижение 100% квоты приводит к немедленному отказу приёма с HTTP 429 ERR_QUOTA_HARD_LIMIT_EXCEEDED вплоть до сброса счётчика в 00:00 UTC дня биллинг-цикла или немедленного апгрейда ролью owner. На Growth и Scale настройка spending_cap_usd и grace_buffer_enabled разрешена только роли owner (иначе HTTP 403 ERR_RBAC_OWNER_REQUIRED), а на Starter параметр недоступен (ERR_PLAN_FEATURE_RESTRICTED). При достижении капы приём останавливается с HTTP 429 ERR_QUOTA_SPENDING_CAP_REACHED, если на Scale не включён grace_buffer_enabled (+10% к капе или до 24h). События cp_test_ не расходуют месячную квоту, а на 15-й день неоплаты приём блокируется с 402 ERR_BILLING_PAYMENT_PAST_DUE.
+
+metric_cardinality_quotas:
+  endpoint: "POST /v2/metrics/ingest"
+  starter_included_series: 50
+  starter_max_series: 50
+  growth_included_series: 500
+  growth_max_series: 2000
+  growth_pack_100_usd: 15
+  scale_included_series: 5000
+  scale_max_series: 50000
+  scale_pack_100_usd: 10
+  addon_pack_increment_series: 100
+  retention_raw_days_by_plan: "7 / 30 / 90"
+  retention_rollup_1m_days_by_plan: "30 / 180 / 400"
+  http_status: 422
+  violation_error_code: "ERR_METRIC_CARDINALITY_LIMIT"
+  description: |-
+    Квоты кардинальности активных временных рядов custom metrics на эндпоинте POST /v2/metrics/ingest и сроки хранения метрик по тарифам. Каждая уникальная комбинация имени метрики и значений тегов формирует отдельный активный временный ряд. В тариф Starter включено 50 рядов без возможности докупки; Growth включает 500 рядов с расширением до 2,000 пакетами по 100 рядов за $15/мес; Scale включает 5,000 рядов с расширением до 50,000 пакетами по 100 рядов за $10/мес. Сырые точки метрик хранятся 7, 30 и 90 days, а минутные агрегации (1m rollup) — 30, 180 и 400 days соответственно.
+  enforcement_notes: |-
+    Когда входящий запрос POST /v2/metrics/ingest с ключом cp_live_ или cp_test_ пытается зарегистрировать новую уникальную серию сверх оплаченной квоты воркспейса, API отклоняет превышающие ряды с HTTP 422 ERR_METRIC_CARDINALITY_LIMIT, продолжая записывать уже существующие ряды. Попытка подключить дополнительные пакеты метрик на тарифе Starter отклоняется с HTTP 403 ERR_PLAN_FEATURE_RESTRICTED, а изменение тарифной квоты доступно только роли owner (ERR_RBAC_OWNER_REQUIRED). Для контроля кардинальности рекомендуется не помещать уникальные идентификаторы пользователей или запросов в теги и проверять счётчики через GET /v2/billing/usage.
+
+payload_and_batch_size_limits:
+  single_event_endpoint: "POST /v2/events"
+  batch_events_endpoint: "POST /v2/events/batch"
+  starter_max_event_kb: 64
+  starter_max_batch_events: 100
+  starter_max_batch_kb: 512
+  growth_max_event_kb: 256
+  growth_max_batch_events: 500
+  growth_max_batch_mb: 4
+  scale_max_event_kb: 1024
+  scale_max_batch_events: 1000
+  scale_max_batch_mb: 10
+  max_properties_depth: 16
+  payload_error_code: "ERR_PAYLOAD_TOO_LARGE"
+  batch_count_error_code: "ERR_BATCH_COUNT_EXCEEDED"
+  violation_error_code: "ERR_SCHEMA_VALIDATION_FAILED"
+  description: |-
+    Ограничения размера полезной нагрузки одного события, объёма и количества элементов в пакете, а также структурной глубины JSON для POST /v2/events и POST /v2/events/batch. На Starter максимальный размер события равен 64 KB, а батча — 100 событий и 512 KB; на Growth — 256 KB на событие, 500 событий и 4 MB на батч; на Scale — 1 MB (1,024 KB) на событие, 1,000 событий и 10 MB на батч. Объект properties допускает до 16 уровней вложенности JSON, а официальные SDK по умолчанию формируют батчи по 100 событий для совместимости со всеми планами.
+  enforcement_notes: |-
+    Превышение байтового лимита одного события или всего HTTP-тела батча отклоняется на границе API-шлюза с HTTP 413 ERR_PAYLOAD_TOO_LARGE. Превышение допустимого числа элементов в массиве батча (100, 500 или 1,000) возвращает HTTP 422 ERR_BATCH_COUNT_EXCEEDED. При глубине properties больше 16 уровней или несоответствии схеме возвращается HTTP 422 ERR_SCHEMA_VALIDATION_FAILED. Если часть элементов в валидном по размеру пакете нарушает схему или временное окно (-72h..+15m, ERR_TIMESTAMP_OUT_OF_RANGE), конвейер отвечает HTTP 207 Multi-Status и перечисляет ошибки в массиве errors[].
+
+quota_headers_and_enforcement:
+  usage_endpoint: "GET /v2/billing/usage"
+  required_auth_header: "Authorization: Bearer <key>"
+  deprecated_auth_header: "X-API-Key"
+  retry_after_header: "Retry-After"
+  legacy_deprecation_header: "Deprecation: true"
+  legacy_sunset_header: "Sunset: Fri, 15 Jan 2027 00:00:00 GMT"
+  throttle_error_codes: ["ERR_RATE_LIMIT_RPS", "ERR_QUOTA_HARD_LIMIT_EXCEEDED", "ERR_QUOTA_SPENDING_CAP_REACHED", "ERR_SANDBOX_DAILY_CAP", "ERR_INGEST_QUEUE_BACKPRESSURE"]
+  past_due_http_status: 402
+  violation_error_code: "ERR_BILLING_PAYMENT_PAST_DUE"
+  description: |-
+    Заголовки HTTP-контроля, маршруты мониторинга потребления и единый порядок применения квот, авторизации и депрекации в API v2. Актуальные счётчики событий, активных рядов метрик и начисленного Pay-As-You-Go оверэйджа считываются через GET /v2/billing/usage. Все запросы к v2 обязаны передавать заголовок Authorization: Bearer <key> с токеном cp_live_, cp_test_ или cp_mgmt_; передача секрета whsec_ в Bearer запрещена. На устаревшем маршруте POST /v1/track (deprecated с 2026-06-01) воркспейсы, созданные до 2026-09-01, получают заголовки Deprecation: true и Sunset: Fri, 15 Jan 2027 00:00:00 GMT, а созданные позже 2026-09-01 — 410 ERR_LEGACY_V1_DISABLED.
+  enforcement_notes: |-
+    Использование заголовка X-API-Key на маршрутах /v2/* отклоняется с HTTP 401 ERR_AUTH_HEADER_INVALID, передача whsec_ в Authorization: Bearer — с HTTP 401 ERR_AUTH_WRONG_TOKEN_TYPE, отозванный ключ — с 401 ERR_AUTH_KEY_REVOKED (распространяется за 15s после отзыва), а нарушение allowed_cidrs на Scale — с 403 ERR_AUTH_IP_NOT_ALLOWED. При перегрузке очереди (503 ERR_INGEST_QUEUE_BACKPRESSURE) и превышении RPS (429 ERR_RATE_LIMIT_RPS) API передаёт заголовок Retry-After. На 15-й день неоплаты приём останавливается с HTTP 402 ERR_BILLING_PAYMENT_PAST_DUE и автоматически восстанавливается за 60s после оплаты ролью owner.

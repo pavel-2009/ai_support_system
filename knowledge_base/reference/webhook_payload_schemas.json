@@ -1,0 +1,263 @@
+{
+  "catalog_metadata": {
+    "catalog_id": "webhook_payload_schemas",
+    "version": "2.0.0",
+    "product": "CloudPulse",
+    "api_version": "v2",
+    "language": "ru",
+    "entry_count": 3,
+    "scope": "Outbound CloudPulse webhook delivery headers, HMAC-SHA256 signature spec, payload JSON schemas, and retry/failure semantics",
+    "last_updated": "2026-10-15"
+  },
+  "entries": [
+    {
+      "schema_id": "webhook_event_delivery_v2",
+      "delivery_headers": {
+        "X-CloudPulse-Signature-256": "v1=<hex> (during 12h secret rotation window: v1=<new_hex>,v0=<old_hex>)",
+        "X-CloudPulse-Timestamp": "Unix timestamp in seconds (reject |now - ts| > 300s -> ERR_WEBHOOK_TIMESTAMP_SKEW)",
+        "X-CloudPulse-Event-Id": "evt_<ulid> (constant across all delivery retries for idempotency)",
+        "X-CloudPulse-Delivery-Id": "del_<ulid> (unique per HTTP delivery attempt)"
+      },
+      "signature_specification": {
+        "algorithm": "HMAC-SHA256",
+        "secret_format": "whsec_<40_hex>",
+        "signed_payload_template": "{timestamp}.{raw_body}",
+        "tolerance_seconds": 300,
+        "rotation_dual_signature_window_hours": 12,
+        "notes_ru": "Подпись вычисляется строго как `HMAC-SHA256(whsec, \"{timestamp}.{raw_body}\")` над неизменёнными сырыми байтами HTTP-тела с использованием секрета `whsec_<40_hex>`. Повторная сериализация распарсенного JSON-объекта меняет порядок ключей и пробелы, вызывая `ERR_WEBHOOK_SIGNATURE_MISMATCH`. Дедупликацию повторов на стороне приёмника стройте по неизменному заголовку `X-CloudPulse-Event-Id` (`evt_<ulid>`), тогда как `X-CloudPulse-Delivery-Id` (`del_<ulid>`) обновляется на каждой попытке доставки."
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "spec_version",
+          "delivery_type",
+          "environment",
+          "workspace_id",
+          "endpoint_id",
+          "attempt",
+          "event"
+        ],
+        "properties": {
+          "spec_version": {
+            "type": "string",
+            "const": "2.0"
+          },
+          "delivery_type": {
+            "type": "string",
+            "const": "event.dispatched"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ]
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "endpoint_id": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "event": {
+            "type": "object",
+            "required": [
+              "event_id",
+              "event_name",
+              "timestamp",
+              "properties"
+            ]
+          }
+        }
+      },
+      "example_payload": {
+        "spec_version": "2.0",
+        "delivery_type": "event.dispatched",
+        "environment": "live",
+        "workspace_id": "ws_01J9CLDPULSE",
+        "endpoint_id": "whk_01J9ENDPOINT1",
+        "attempt": 1,
+        "event": {
+          "event_id": "evt_01J9EVT0000000000000000001",
+          "event_name": "invoice.paid",
+          "timestamp": "2026-10-15T10:16:00Z",
+          "user_id": "usr_49201",
+          "properties": {
+            "amount_usd": 249,
+            "plan": "Growth"
+          }
+        }
+      },
+      "retry_and_failure_notes_ru": "Лимиты доставки и повторов зависят от плана: таймаут ожидания ответа — `5s` (`Starter`), `10s` (`Growth`), `15s` (`Scale`); максимальное окно повторов — `5` попыток за `2h` (`Starter`), `8` за `24h` (`Growth`) и `12` за `72h` (`Scale`). Интервалы backoff с разбросом `±15%` jitter: `30s`, `2m`, `10m`, `30m`, `1h` (`Starter`), далее `3h`, `8h`, `11h` (`Growth`), затем `16h`, `24h`, `24h`, `24h` (`Scale`). Повторно отправляются таймауты, обрывы TCP, сбои TLS (до 3 попыток -> `ERR_WEBHOOK_TLS_HANDSHAKE`), HTTP `408`, `409`, `425`, `429` (учитывает `Retry-After <= 3600s`), `500`, `502`, `503`, `504`. Сразу падают без ретраев `400`, `401`, `403`, `404`, `405`, `422`; редиректы `301`/`302`/`307`/`308` никогда не выполняются (`ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED`), а HTTP `410` переводит вебхук в `auto_disabled` с 1-й попытки (`ERR_WEBHOOK_GONE_410`). Серия из `25` (`Starter`), `50` (`Growth`) или `100` (`Scale`) ошибок подряд также переводит эндпоинт в `auto_disabled`, отправляя сообщения в DLQ (`7 days` на `Growth`, `30 days` на `Scale`, отсутствует на `Starter`). Отправка с `cp_test_` запускает только `test`-вебхуки, а с `cp_live_` — `live`-вебхуки; на `Scale` доступны mTLS и статические IP `185.220.44.12/32`, `185.220.44.13/32`. Повторное включение отключённого эндпоинта выполняется через `POST /v2/webhooks/{endpoint_id}/enable` ролью `admin` или `owner`."
+    },
+    {
+      "schema_id": "webhook_alert_notification_v2",
+      "delivery_headers": {
+        "X-CloudPulse-Signature-256": "v1=<hex> (during 12h secret rotation window: v1=<new_hex>,v0=<old_hex>)",
+        "X-CloudPulse-Timestamp": "Unix timestamp in seconds (tolerance <= 300s)",
+        "X-CloudPulse-Event-Id": "evt_<ulid> (invariant across retries)",
+        "X-CloudPulse-Delivery-Id": "del_<ulid> (unique per attempt)"
+      },
+      "signature_specification": {
+        "algorithm": "HMAC-SHA256",
+        "secret_format": "whsec_<40_hex>",
+        "signed_payload_template": "{timestamp}.{raw_body}",
+        "tolerance_seconds": 300,
+        "rotation_dual_signature_window_hours": 12,
+        "notes_ru": "Уведомления системы алертинга подписываются секретом `whsec_<40_hex>` по формуле `HMAC-SHA256(whsec, \"{timestamp}.{raw_body}\")` над сырыми байтами HTTP-тела аналогично событиям. Приёмник обязан проверять условие `|now - X-CloudPulse-Timestamp| <= 300s`, предотвращая атаки повторного воспроизведения без ложного срабатывания `ERR_WEBHOOK_TIMESTAMP_SKEW`. Не путайте секрет `whsec_` с Bearer-ключами API: передача `whsec_` в `Authorization: Bearer` при вызове REST API вызывает HTTP `401` `ERR_AUTH_WRONG_TOKEN_TYPE`."
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "spec_version",
+          "delivery_type",
+          "alert_id",
+          "rule_id",
+          "severity",
+          "metric_name",
+          "observed_value",
+          "triggered_at"
+        ],
+        "properties": {
+          "spec_version": {
+            "type": "string",
+            "const": "2.0"
+          },
+          "delivery_type": {
+            "type": "string",
+            "enum": [
+              "alert.triggered",
+              "alert.resolved"
+            ]
+          },
+          "alert_id": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "warning"
+            ]
+          },
+          "metric_name": {
+            "type": "string"
+          },
+          "threshold_value": {
+            "type": "number"
+          },
+          "observed_value": {
+            "type": "number"
+          },
+          "triggered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "silenced_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "example_payload": {
+        "spec_version": "2.0",
+        "delivery_type": "alert.triggered",
+        "alert_id": "alt_01J9ALERT0001",
+        "rule_id": "rul_01J9RULE009",
+        "rule_name": "High Ingestion 5xx Rate",
+        "severity": "P1",
+        "metric_name": "ingest.error_5xx_rate",
+        "threshold_value": 0.05,
+        "observed_value": 0.12,
+        "triggered_at": "2026-10-15T10:20:00Z",
+        "silenced_until": null
+      },
+      "retry_and_failure_notes_ru": "При открытии и закрытии инцидента мониторинга вебхук получает события `alert.triggered` и `alert.resolved`, содержащие `severity`, `metric_name`, пороговое и наблюдаемое значения. На тарифе `Scale` при фильтрации входящего трафика на фаерволе разрешите статические исходящие IP CloudPulse `185.220.44.12/32` и `185.220.44.13/32` (а также при необходимости настройте mTLS). Согласно матрице RBAC, пользователь с ролью `developer` может редактировать фильтры событий на `live`-вебхуках, управлять правилами алертов и включать режим `silence` до `24h`, тогда как роль `viewer` при попытке поставить `silence` или запустить `POST /v2/webhooks/{endpoint_id}/dlq/replay` получает HTTP `403` `ERR_RBAC_READ_ONLY` (а тела доставок вебхуков от `viewer` скрыты). Если приёмник отвечает `410` (`ERR_WEBHOOK_GONE_410`) или накапливает `25` (`Starter`), `50` (`Growth`) либо `100` (`Scale`) ошибок подряд (включая `ERR_WEBHOOK_TLS_HANDSHAKE` и `ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED`), эндпоинт переходит в `auto_disabled`. Повторное включение `POST /v2/webhooks/{endpoint_id}/enable` разрешено только ролям `admin` и `owner` (`ERR_RBAC_ADMIN_REQUIRED`), после чего `developer`+ на `Growth` (`7 days`) и `Scale` (`30 days`) запускает реплей DLQ до истечения срока (`ERR_DLQ_RETENTION_EXPIRED`; на `Starter` DLQ даёт `ERR_PLAN_FEATURE_RESTRICTED`). Для дедупликации повторных доставок одного алерта используйте постоянный заголовок `X-CloudPulse-Event-Id` (`evt_<ulid>`), а для отладки инцидента — `X-CloudPulse-Delivery-Id`."
+    },
+    {
+      "schema_id": "webhook_lifecycle_ping_v2",
+      "delivery_headers": {
+        "X-CloudPulse-Signature-256": "v1=<hex> or v1=<new_hex>,v0=<old_hex> during 12h rotation window",
+        "X-CloudPulse-Timestamp": "Unix timestamp in seconds (tolerance <= 300s)",
+        "X-CloudPulse-Event-Id": "evt_<ulid>",
+        "X-CloudPulse-Delivery-Id": "del_<ulid>"
+      },
+      "signature_specification": {
+        "algorithm": "HMAC-SHA256",
+        "secret_format": "whsec_<40_hex>",
+        "signed_payload_template": "{timestamp}.{raw_body}",
+        "tolerance_seconds": 300,
+        "rotation_dual_signature_window_hours": 12,
+        "notes_ru": "При запуске ротации секрета `POST /v2/webhooks/{endpoint_id}/rotate-secret` на протяжении `12`-часового окна двойной подписи заголовок `X-CloudPulse-Signature-256` содержит обе подписи сразу: `v1=<new_hex>,v0=<old_hex>`. Обработчик приёмника должен разделять заголовок по запятым, извлекать значения `v1` и `v0` и принимать запрос, если любая из подписей совпадает с `HMAC-SHA256(whsec, \"{timestamp}.{raw_body}\")` в пределах допустимого окна времени `300s`. После завершения 12-часового периода действует только новый секрет `v1`."
+      },
+      "json_schema": {
+        "type": "object",
+        "required": [
+          "spec_version",
+          "delivery_type",
+          "endpoint_id",
+          "environment",
+          "sent_at"
+        ],
+        "properties": {
+          "spec_version": {
+            "type": "string",
+            "const": "2.0"
+          },
+          "delivery_type": {
+            "type": "string",
+            "enum": [
+              "webhook.ping",
+              "webhook.secret_rotated",
+              "webhook.endpoint_reenabled"
+            ]
+          },
+          "endpoint_id": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "live",
+              "test"
+            ]
+          },
+          "rotation_window_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "example_payload": {
+        "spec_version": "2.0",
+        "delivery_type": "webhook.secret_rotated",
+        "endpoint_id": "whk_01J9ENDPOINT1",
+        "environment": "live",
+        "rotation_window_ends_at": "2026-10-15T22:30:00Z",
+        "sent_at": "2026-10-15T10:30:00Z"
+      },
+      "retry_and_failure_notes_ru": "Служебные уведомления жизненного цикла (`webhook.ping`, `webhook.secret_rotated`, `webhook.endpoint_reenabled`) отправляются при регистрации нового URL через `POST /v2/webhooks` (в пределах лимита активных эндпоинтов: `3` на `Starter`, `20` на `Growth`, `100` на `Scale`), плановой ротации `whsec_` через `POST /v2/webhooks/{endpoint_id}/rotate-secret` (для `live`-эндпоинта требуется роль `admin` или `owner`, иначе возвращается `ERR_RBAC_ADMIN_REQUIRED`) и после разблокировки `auto_disabled` эндпоинта через `POST /v2/webhooks/{endpoint_id}/enable`. Никогда не указывайте URL вебхука, возвращающий HTTP-редиректы `301`/`302`/`307`/`308`, так как CloudPulse никогда не следует по перенаправлениям и фиксирует `ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED`. Убедитесь также, что маршрут приёмника не возвращает HTTP `410` на тестовый ping, иначе вебхук мгновенно перейдёт в статус `auto_disabled` (`ERR_WEBHOOK_GONE_410`) с первой же попытки, а неактивные реплеи заблокируются с `ERR_WEBHOOK_ENDPOINT_DISABLED`. Поддерживайте точную NTP-синхронизацию системных часов на приёмниках для соблюдения порога `|now - ts| <= 300s`: в инциденте `INC-2026-012` (`2026-10-04`) дрейф времени на `+340s` вызвал массовые ложные ошибки `ERR_WEBHOOK_TIMESTAMP_SKEW` и накопление `28,400` событий в DLQ, впоследствии полностью доставленных через `dlq/replay`. Всегда сверяйте подпись по сырым байтам `raw_body`, чтобы исключить `ERR_WEBHOOK_SIGNATURE_MISMATCH` при переходе на новый секрет в течение 12-часового окна."
+    }
+  ]
+}

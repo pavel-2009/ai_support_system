@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Целевой uptime и SLA CloudPulse: Starter 99.5%, Growth 99.9%, Scale 99.95%, таблица кредитов, время реакции поддержки и срок 15 business days.">
+<title>Гарантии доступности (SLA), время ответа поддержки и кредиты — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 используют API v2 (sunset /v1/track 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>SLA и кредиты</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#uptime-levels">Уровни SLA</a></li><li><a href="#sla-matrix">Таблица SLA</a></li><li><a href="#uptime-math">Расчёт доступности</a></li><li><a href="#support-tiers">Каналы и P1/P2</a></li><li><a href="#claim-window">Заявка за 15 дней</a></li><li><a href="#credit-rules">Начисление кредитов</a></li></ul></div>
+<div class="sidebar-promo"><p>На Scale действует 99.95% SLA и поддержка 24/7 Slack + on-call (30m для P1).</p><a href="hc_pricing_and_plan_comparison.html">Сравнить планы</a></div>
+</aside>
+<article class="hc-article">
+<h1>Гарантии доступности (SLA), регламент поддержки и начисление кредитов</h1>
+<div class="article-meta"><span>Категория: Надежность и поддержка</span> | <span>Обновлено: 2026-11-26</span> | <span>SLA v2</span></div>
+
+<section id="uptime-levels">
+<h2>1. Уровни доступности (Uptime) по тарифам Starter, Growth и Scale</h2>
+<p>Отказоустойчивость конвейера приёма событий, временных рядов и маршрутизации вебхуков — ключевое обязательство CloudPulse перед клиентами. Для каждого тарифного плана установлены чёткие показатели доступности (Monthly Uptime Percentage) и правила финансовой компенсации на случай сбоев платформы:</p>
+<ul>
+<li><strong>Starter ($49/мес или $39/мес при годовой оплате)</strong>: платформа поддерживает <strong>целевой uptime 99.5%</strong> в месяц. Поскольку тариф <code>Starter</code> является базовым решением для небольших проектов, финансовые SLA-кредиты на нём не предоставляются.</li>
+<li><strong>Growth ($249/мес или $199/мес при годовой оплате)</strong>: действует договорной <strong>99.9% SLA</strong>. Если ежемесячная доступность сервиса падает ниже <code>99.9%</code> (но не ниже <code>99.0%</code>), клиент получает <strong>10%</strong> кредита от месячной стоимости тарифа; при снижении доступности ниже <code>99.0%</code> размер кредита увеличивается до <strong>25%</strong>.</li>
+<li><strong>Scale ($899/мес или $749/мес при годовой оплате)</strong>: предоставляется повышенный договорной <strong>99.95% SLA</strong> с трёхступенчатой шкалой компенсаций. Падение доступности ниже <code>99.95%</code> (до <code>99.5%</code>) даёт <strong>10%</strong> кредита, ниже <code>99.5%</code> (до <code>99.0%</code>) — <strong>25%</strong> кредита, а ниже <code>99.0%</code> — максимальный кредит <strong>50%</strong>.</li>
+</ul>
+<p>Финансовые гарантии SLA распространяются на production-обращения с ключами <code>cp_live_</code> и <code>cp_mgmt_</code> к официальным региональным эндпоинтам CloudPulse: <code>https://api.cloudpulse.io</code> (<code>us-east</code>, все тарифы) и <code>https://eu-central.api.cloudpulse.io</code> (<code>eu-central</code>, только для тарифа <code>Scale</code>). Выбранный уровень доступности закрепляется непосредственно на уровне воркспейса и вступает в силу сразу после активации или апгрейда подписки. Это позволяет инженерным командам заранее планировать архитектуру отказоустойчивости своих сервисов с учётом гарантированных окон восстановления и скорости подключения дежурных специалистов платформы в зависимости от критичности бизнес-потоков.</p>
+</section>
+
+<section id="sla-matrix">
+<h2>2. Сводная таблица SLA, кредитов и скорости реакции службы поддержки</h2>
+<p>Ниже объединены все пороги доступности, ставки сервисных кредитов, доступные каналы связи и нормативы времени первого ответа (First Response Time) команды поддержки CloudPulse.</p>
+<table>
+<thead>
+<tr><th>Параметр SLA и поддержки</th><th>Starter</th><th>Growth</th><th>Scale</th></tr>
+</thead>
+<tbody>
+<tr><td>Гарантия доступности (Uptime)</td><td>99.5% (целевой uptime)</td><td>99.9% SLA</td><td>99.95% SLA</td></tr>
+<tr><td>Шкала SLA-кредитов</td><td>Без кредитов</td><td>10% (&lt;99.9%), 25% (&lt;99.0%)</td><td>10% (&lt;99.95%), 25% (&lt;99.5%), 50% (&lt;99.0%)</td></tr>
+<tr><td>Каналы поддержки</td><td>Email / Chat</td><td>24/5 Priority (портал и Email)</td><td>24/7 Slack + выделенный on-call</td></tr>
+<tr><td>Время реакции (стандарт / P2)</td><td>24 business hours</td><td>4h (обычные обращения)</td><td>2h (инциденты P2)</td></tr>
+<tr><td>Время реакции на критичный сбой (P1)</td><td>24 business hours</td><td>2h (P1 инциденты)</td><td>30m (P1 инциденты)</td></tr>
+<tr><td>Срок подачи заявки на кредит</td><td>Неприменимо</td><td>15 business days после месяца</td><td>15 business days после месяца</td></tr>
+</tbody>
+</table>
+<p>Обратите внимание на разницу режимов работы: поддержка плана <code>Starter</code> обрабатывает заявки по рабочим часам (<code>24 business hours</code>), поддержка <code>Growth</code> функционирует в режиме <code>24/5 Priority</code> с ответом за <code>4h</code> и ускорением до <code>2h</code> при сбоях <code>P1</code>, а клиенты <code>Scale</code> получают круглосуточный канал <code>24/7 Slack + on-call</code> со временем отклика <code>30m</code> на <code>P1</code> и <code>2h</code> на <code>P2</code>. Перечисленные временные нормативы отсчитываются с момента регистрации обращения в официальном канале поддержки и включают первичный технический разбор проблемы инженером с доступом к телеметрии кластера.</p>
+</section>
+
+<section id="uptime-math">
+<h2>3. Методика расчёта Monthly Uptime Percentage и исключения</h2>
+<p>Ежемесячный процент доступности рассчитывается по календарному месяцу в часовом поясе UTC по следующей формуле: из общего числа минут в месяце вычитаются минуты подтверждённой полной деградации (Unavailable Minutes) production-конвейера CloudPulse, после чего результат делится на общее количество минут в данном месяце и умножается на 100%.</p>
+<p>Минута считается недоступной, если production-запросы к <code>POST /v2/events</code>, <code>POST /v2/events/batch</code> или <code>POST /v2/metrics/ingest</code> с корректными ключами <code>cp_live_</code> получают массовые серверные ошибки (<code>500</code>, <code>502</code>, <code>504</code> либо <code>503 ERR_INGEST_QUEUE_BACKPRESSURE</code>) со стороны нашей платформы, как это произошло во время 54-минутного сбоя <code>INC-2026-009</code> в регионе <code>eu-central</code> 19 августа 2026 года.</p>
+<p>В расчёт SLA-недоступности <strong>не включаются</strong> следующие ситуации и ограничения на стороне клиента:</p>
+<ol>
+<li>Клиентские ответы семейства <code>4xx</code>: превышение частоты <code>429 ERR_RATE_LIMIT_RPS</code>, исчерпание лимита <code>429 ERR_QUOTA_HARD_LIMIT_EXCEEDED</code> на <code>Starter</code>, достижение бюджета <code>429 ERR_QUOTA_SPENDING_CAP_REACHED</code>, ошибки валидации <code>422</code> / <code>413</code>, блокировка неоплаченного аккаунта <code>402 ERR_BILLING_PAYMENT_PAST_DUE</code>, а также ошибки авторизации <code>401</code> / <code>403</code> (например, <code>ERR_AUTH_IP_NOT_ALLOWED</code> или <code>ERR_REGION_NOT_ALLOWED</code>).</li>
+<li>Любая деградация или троттлинг тестовой среды по ключам песочницы <code>cp_test_</code> (лимит <code>50 RPS</code> и <code>100,000</code> событий в сутки).</li>
+<li>Сбои на приёмниках вебхуков самого клиента, приводящие к статусу <code>auto_disabled</code> (например, <code>ERR_WEBHOOK_GONE_410</code>, <code>ERR_WEBHOOK_REDIRECT_NOT_FOLLOWED</code> или превышение таймаутов <code>5s</code> / <code>10s</code> / <code>15s</code>).</li>
+<li>Плановые окна технического обслуживания, о которых CloudPulse уведомляет заранее на странице статуса <code>status.cloudpulse.io</code>, а также обращения к устаревшему методу <code>POST /v1/track</code> (возвращающему <code>410 ERR_LEGACY_V1_DISABLED</code> для новых воркспейсов после <code>2026-09-01</code>).</li>
+</ol>
+</section>
+
+<section id="support-tiers">
+<h2>4. Классификация приоритетов P1 и P2 и эскалация в поддержку</h2>
+<p>Чтобы команда дежурных инженеров оперативно классифицировала обращение на тарифах <code>Growth</code> и <code>Scale</code> и соблюдала регламент <code>2h</code> или <code>30m</code>, важно корректно выбирать уровень инцидента и прикладывать диагностический контекст:</p>
+<ul>
+<li><strong>Приоритет P1 (Critical Production Outage)</strong>: полная недоступность production-приёма событий/метрик по ключам <code>cp_live_</code> с массовыми ошибками <code>5xx</code> или <code>503 ERR_INGEST_QUEUE_BACKPRESSURE</code>, либо системный отказ отправки всех live-вебхуков на стороне CloudPulse без ошибок конфигурации клиента. На <code>Growth</code> первый ответ гарантирован за <code>2h</code> (24/5), на <code>Scale</code> — за <code>30m</code> (24/7 через Slack и on-call).</li>
+<li><strong>Приоритет P2 (Degraded Performance / Partial Impact)</strong>: частичная задержка доставки вебхуков, рост лага обработки в отдельном регионе, сбой реплея DLQ или неполадки в административном API <code>/v2/keys</code> и SAML/SCIM. Для <code>Scale</code> время реакции составляет <code>2h</code>, для <code>Growth</code> действует общий приоритетный стандарт <code>4h</code>.</li>
+<li><strong>Стандартные вопросы (Email / Chat)</strong>: консультации по тарифам, настройке <code>spending_cap_usd</code>, переходу с <code>/v1/track</code> на SDK <code>cloudpulse-sdk 2.4.0+</code> / <code>@cloudpulse/node 3.2.0+</code> и миграции фильтров. На <code>Starter</code> обрабатываются в течение <code>24 business hours</code>.</li>
+</ul>
+<p>При открытии тикета всегда указывайте идентификатор воркспейса, целевой регион (<code>us-east</code> или <code>eu-central</code>), точные временные метки в UTC, код ответа API (например, <code>ERR_INGEST_QUEUE_BACKPRESSURE</code>), а для проблем с вебхуками — заголовки <code>X-CloudPulse-Event-Id</code> и <code>X-CloudPulse-Delivery-Id</code>. Эти данные позволяют инженеру сразу проверить нужные шарды без лишних уточнений.</p>
+</section>
+
+<section id="claim-window">
+<h2>5. Подача заявки на SLA-кредит: правило 15 business days</h2>
+<p>За исключением случаев массовых региональных инцидентов, когда CloudPulse применяет компенсацию проактивно (как для клиентов <code>Scale</code> в <code>eu-central</code> по итогам <code>INC-2026-009</code>), для получения финансового кредита воркспейс должен подать официальный запрос через службу поддержки. Регламент устанавливает жёсткое временное окно: заявка на SLA-кредит подаётся <strong>не позднее 15 business days после окончания расчётного календарного месяца</strong>, в котором была нарушена доступность.</p>
+<p>Требования к оформлению заявки на SLA-кредит:</p>
+<ol>
+<li>Заявку инициирует пользователь с правами <code>owner</code> или <code>admin</code> (финансовые расчёты и баланс аккаунта находятся под контролем <code>owner</code>; роли <code>developer</code> и <code>viewer</code> не обладают полномочиями на биллинговые претензии).</li>
+<li>В обращении необходимо перечислить точные временные интервалы недоступности в UTC, затронутые эндпоинты API v2 и примеры неудачных ответов или HTTP-логов сервера.</li>
+<li>Претензии, направленные по истечении <code>15 business days</code> после закрытия отчётного месяца, к рассмотрению не принимаются и не переносятся на следующие периоды.</li>
+</ol>
+<p>Команда CloudPulse сверяет предоставленные клиентом логи с внутренней телеметрией edge-шлюзов и системой мониторинга очереди приёма, после чего выносит итоговое подтверждение процента доступности и суммы кредита.</p>
+<p>Чтобы рассмотрение обращения прошло максимально быстро, прикрепляйте к запросу выдержки из журналов вашего приложения с точным временем начала и завершения деградации в формате ISO 8601 в часовом поясе UTC, а также агрегированные показатели ошибок с указанием HTTP-статусов и кодов <code>ERR_*</code>. Это особенно важно в ситуациях, когда сбой затронул лишь часть региональной инфраструктуры или конкретный конвейер, например приём метрик <code>POST /v2/metrics/ingest</code> при штатной работе <code>POST /v2/events</code>.</p>
+</section>
+
+<section id="credit-rules">
+<h2>6. Порядок применения кредитов, годовые планы и статус просрочки</h2>
+<p>Подтверждённый SLA-кредит (<code>10%</code>, <code>25%</code> на <code>Growth</code> и <code>10%</code>, <code>25%</code>, <code>50%</code> на <code>Scale</code>) зачисляется на биллинговый баланс воркспейса и автоматически уменьшает сумму очередного месячного счёта. Кредит рассчитывается от базовой фиксированной стоимости тарифа (либо от 1/12 суммы при годовой предоплате <code>$199/мес</code> на <code>Growth</code> и <code>$749/мес</code> на <code>Scale</code>), не подлежит выводу наличными или возврату на карту и применяется исключительно в счёт будущих начислений CloudPulse, включая возможные расходы на Pay-As-You-Go оверэйдж или платные аддоны.</p>
+<p>Соблюдение платёжной дисциплины является обязательным условием действия SLA. Если воркспейс находится в состоянии глубокой просрочки оплаты (<code>День 15+</code> по регламенту Past-Due Billing Timeline, когда приём событий заблокирован ответом HTTP <code>402 ERR_BILLING_PAYMENT_PAST_DUE</code>), период такой блокировки не считается простоем сервиса, а начисление новых SLA-кредитов приостанавливается до полного погашения задолженности ролью <code>owner</code> и автоматической разблокировки в течение <code>60s</code>. Во время действия мягких стадий просрочки (дни с первого по четырнадцатый, когда конвейер приёма продолжает работать) все стандартные гарантии доступности сохраняются при условии своевременного закрытия счёта владельцем воркспейса. После зачисления компенсационный кредит автоматически отображается в разделе биллинга воркспейса и применяется при формировании очередного ежемесячного расчётного документа без дополнительных обращений в финансовую поддержку.</p>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>

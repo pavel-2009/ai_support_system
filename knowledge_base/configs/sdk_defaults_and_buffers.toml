@@ -1,0 +1,120 @@
+[sdk_compatibility_matrix]
+api_version = "v2"
+python_package = "cloudpulse-sdk"
+python_min_sdk_version = "2.4.0"
+python_min_runtime = "Python 3.10+"
+nodejs_package = "@cloudpulse/node"
+nodejs_min_sdk_version = "3.2.0"
+nodejs_min_runtime = "Node 18+"
+go_module = "github.com/cloudpulse-io/cloudpulse-go/v2"
+go_min_sdk_version = "v2.1.0"
+go_min_runtime = "Go 1.21+"
+primary_base_url = "https://api.cloudpulse.io"
+eu_base_url = "https://eu-central.api.cloudpulse.io"
+violation_error_code = "ERR_LEGACY_V1_DISABLED"
+description = """
+Матрица совместимости официальных серверных SDK CloudPulse для работы с API v2: Python-пакет cloudpulse-sdk (версия >= 2.4.0, среда Python 3.10+), Node.js/TypeScript-библиотека @cloudpulse/node (версия >= 3.2.0, среда Node 18+) и Go-модуль github.com/cloudpulse-io/cloudpulse-go/v2 (версия >= v2.1.0, компилятор Go 1.21+). Все три клиента взаимодействуют с платформой строго по протоколу HTTPS REST JSON, поддерживают отправку событий (POST /v2/events и пакетный POST /v2/events/batch с Idempotency-Key на 24h) и временных рядов метрик (POST /v2/metrics/ingest), передают авторизацию в заголовке Authorization: Bearer <key> и включают встроенный верификатор подписи вебхуков X-CloudPulse-Signature-256 (HMAC-SHA256 по "{timestamp}.{raw_body}").
+"""
+enforcement_notes = """
+Устаревшие версии библиотек, использующие маршрут POST /v1/track или заголовок X-API-Key, объявлены deprecated с 2026-06-01 и подлежат обязательному обновлению до полного отключения 2027-01-15: воркспейсы, созданные после 2026-09-01, уже получают HTTP 410 ERR_LEGACY_V1_DISABLED, а более ранние — заголовки Deprecation: true и Sunset: Fri, 15 Jan 2027 00:00:00 GMT. Переключение базового адреса с https://api.cloudpulse.io (us-east) на европейский https://eu-central.api.cloudpulse.io поддерживается во всех трёх SDK, но доступно исключительно на тарифе Scale (на Starter и Growth вернёт HTTP 403 ERR_REGION_NOT_ALLOWED).
+"""
+
+[python_sdk_defaults]
+package = "cloudpulse-sdk"
+min_version = "2.4.0"
+min_runtime = "Python 3.10+"
+base_url = "https://api.cloudpulse.io"
+batch_endpoint = "/v2/events/batch"
+auth_header_scheme = "Bearer"
+default_batch_size = 100
+flush_interval_ms = 5000
+request_timeout_ms = 10000
+max_retries = 3
+auto_idempotency_key = true
+violation_error_code = "ERR_AUTH_HEADER_INVALID"
+description = """
+Параметры конфигурации по умолчанию для официального Python SDK cloudpulse-sdk (>= 2.4.0, Python 3.10+). Клиент по умолчанию подключается к https://api.cloudpulse.io (для региона резидентности Scale можно указать https://eu-central.api.cloudpulse.io), отправляет пакеты событий на POST /v2/events/batch и ряды метрик на POST /v2/metrics/ingest с заголовком Authorization: Bearer <key>. Стартовый размер батча 100 событий и интервал сброса 5000 ms (таймаут запроса 10000 ms, 3 повтора с автоматическим Idempotency-Key на 24h) подобраны так, чтобы стабильно работать на любом тарифе, включая Starter с лимитом 100 событий и 512 KB.
+"""
+enforcement_notes = """
+При инициализации клиента необходимо передавать ключ cp_live_<32_alnum> или cp_test_<32_alnum>, а не секрет подписи вебхуков whsec_<40_hex> (передача whsec_ даёт HTTP 401 ERR_AUTH_WRONG_TOKEN_TYPE). Некорректная подмена заголовка на X-API-Key вместо Authorization: Bearer приводит к HTTP 401 ERR_AUTH_HEADER_INVALID, отозванный ключ блокируется на edge-узлах за 15s с кодом 401 ERR_AUTH_KEY_REVOKED, а нарушение allowed_cidrs на Scale — с HTTP 403 ERR_AUTH_IP_NOT_ALLOWED. На тарифах Growth и Scale размер батча можно увеличить до 500 (4 MB) и 1,000 (10 MB) соответственно, контролируя лимиты ERR_BATCH_COUNT_EXCEEDED (422), ERR_PAYLOAD_TOO_LARGE (413) и 16 уровней глубины properties.
+"""
+
+[nodejs_sdk_defaults]
+package = "@cloudpulse/node"
+min_version = "3.2.0"
+min_runtime = "Node 18+"
+base_url = "https://api.cloudpulse.io"
+batch_endpoint = "/v2/events/batch"
+auth_header_scheme = "Bearer"
+default_batch_size = 100
+flush_interval_ms = 5000
+request_timeout_ms = 10000
+max_retries = 3
+auto_idempotency_key = true
+violation_error_code = "ERR_PAYLOAD_TOO_LARGE"
+description = """
+Стандартные настройки для официального Node.js и TypeScript пакета @cloudpulse/node (>= 3.2.0, среда Node 18+). Библиотека использует встроенный HTTP-клиент и криптографию Node для передачи заголовка Authorization: Bearer <key>, пакетной буферизации на POST /v2/events/batch (по 100 событий каждые 5000 ms при таймауте 10000 ms и до 3 повторов на коды 429 и 503) и автоматического добавления заголовка Idempotency-Key (срок жизни на сервере 24h) с сохранением неизменного сериализованного JSON-буфера на всех повторных попытках отправки без конфликта контрольной суммы SHA-256.
+"""
+enforcement_notes = """
+Если одиночное событие или накопленный пакет превышает ограничения тарифа (64 KB / 512 KB на Starter, 256 KB / 4 MB на Growth, 1 MB / 10 MB на Scale), количество элементов сверх 100/500/1,000 (ERR_BATCH_COUNT_EXCEEDED) либо вложенность объекта properties превышает 16 уровней, сервер отклоняет запрос с HTTP 413 ERR_PAYLOAD_TOO_LARGE или 422 ERR_SCHEMA_VALIDATION_FAILED. При проверке входящих вебхуков в Node-обработчиках необходимо передавать в верификатор @cloudpulse/node нераспарсенный сырой Buffer тела запроса и заголовок X-CloudPulse-Timestamp (окно ±300s, иначе ERR_WEBHOOK_TIMESTAMP_SKEW): повторная сериализация JSON меняет пробелы и порядок ключей, вызывая ошибку ERR_WEBHOOK_SIGNATURE_MISMATCH.
+"""
+
+[go_sdk_defaults]
+module = "github.com/cloudpulse-io/cloudpulse-go/v2"
+min_version = "v2.1.0"
+min_runtime = "Go 1.21+"
+base_url = "https://api.cloudpulse.io"
+batch_endpoint = "/v2/events/batch"
+auth_header_scheme = "Bearer"
+default_batch_size = 100
+flush_interval_ms = 5000
+request_timeout_ms = 10000
+max_retries = 3
+auto_idempotency_key = true
+violation_error_code = "ERR_RATE_LIMIT_RPS"
+description = """
+Базовые значения конфигурации для официального Go SDK github.com/cloudpulse-io/cloudpulse-go/v2 (>= v2.1.0, Go 1.21+). Модуль использует контекстный HTTP-клиент с таймаутом 10000 ms, фоновую горутину агрегации пакетов (100 событий, периодический сброс каждые 5000 ms, кольцевой буфер до 10,000 событий) и корректное завершение работы с гарантированной отправкой остатка буфера через Flush и Close при остановке сервиса. Авторизация каждого исходящего вызова выполняется строго через заголовок Authorization: Bearer <key> на узел https://api.cloudpulse.io (или https://eu-central.api.cloudpulse.io для тарифа Scale).
+"""
+enforcement_notes = """
+В многопоточных Go-сервисах горутины обязаны разделять один общий экземпляр клиента с кольцевым буфером, чтобы суммарная частота запросов не превышала тарифные лимиты RPS воркспейса (100/150 RPS на Starter, 1,000/1,500 на Growth, 5,000/10,000 на Scale; для ключа cp_test_ — фиксированные 50 RPS и 100,000 событий в сутки с кодом ERR_SANDBOX_DAILY_CAP). Превышение порога вызывает HTTP 429 ERR_RATE_LIMIT_RPS с заголовком Retry-After, который встроенный ретраер SDK выдерживает автоматически в рамках max_retries = 3 (включая обработку 503 ERR_INGEST_QUEUE_BACKPRESSURE и сохранение неизменного Idempotency-Key на 24h), а также корректно разбирает частичный ответ 207 Multi-Status (errors[]).
+"""
+
+[client_ring_buffer_policy]
+default_batch_size = 100
+ring_buffer_capacity_events = 10000
+flush_interval_ms = 5000
+auto_idempotency_key_enabled = true
+idempotency_ttl_hours = 24
+retry_on_http_statuses = [429, 503]
+honor_retry_after_header = true
+starter_safe_batch_max_events = 100
+starter_safe_batch_max_kb = 512
+violation_error_code = "ERR_INGEST_QUEUE_BACKPRESSURE"
+description = """
+Политика клиентского кольцевого буфера (ring buffer) в памяти приложения, унифицированная для Python, Node.js и Go SDK CloudPulse. Кольцевой буфер вмещает до 10,000 ожидающих событий и сбрасывает пакеты на POST /v2/events/batch каждые 5000 ms или по достижении 100 элементов. Такая конфигурация сокращает число HTTP-соединений, предотвращает исчерпание RPS-квот и гарантирует совместимость с лимитами 100 событий и 512 KB базового тарифа Starter (на Growth и Scale допустимо расширение до 500/4 MB и 1,000/10 MB) при передаче событий с timestamp в окне от -72h до +15m.
+"""
+enforcement_notes = """
+Каждому сформированному пакету SDK присваивает уникальный Idempotency-Key (хранится сервером 24h) и фиксированный массив байтов с проверкой SHA-256, благодаря чему повтор после 429 ERR_RATE_LIMIT_RPS или 503 ERR_INGEST_QUEUE_BACKPRESSURE не приводит к 409 ERR_IDEMPOTENCY_CONFLICT. При получении ответа HTTP 207 Multi-Status клиент извлекает отклонённые записи из массива errors[] (например, ERR_TIMESTAMP_OUT_OF_RANGE при выходе за -72h..+15m или ERR_SCHEMA_VALIDATION_FAILED при глубине свыше 16 уровней) и не повторяет весь уже принятый батч целиком. Задержки из заголовка Retry-After соблюдаются строго, а при ошибке 402 ERR_BILLING_PAYMENT_PAST_DUE, 429 ERR_QUOTA_HARD_LIMIT_EXCEEDED или 429 ERR_QUOTA_SPENDING_CAP_REACHED ретраи останавливаются.
+"""
+
+[webhook_signature_verifier_defaults]
+signature_header = "X-CloudPulse-Signature-256"
+timestamp_header = "X-CloudPulse-Timestamp"
+event_id_header = "X-CloudPulse-Event-Id"
+delivery_id_header = "X-CloudPulse-Delivery-Id"
+hmac_algorithm = "HMAC-SHA256"
+secret_prefix = "whsec_"
+signed_payload_format = "{timestamp}.{raw_body}"
+active_signature_format = "v1=<hex>"
+rotation_signature_format = "v1=<new_hex>,v0=<old_hex>"
+rotation_dual_window_hours = 12
+timestamp_tolerance_seconds = 300
+require_raw_body_bytes = true
+skew_error_code = "ERR_WEBHOOK_TIMESTAMP_SKEW"
+violation_error_code = "ERR_WEBHOOK_SIGNATURE_MISMATCH"
+description = """
+Эталонная конфигурация верификатора криптографических подписей входящих вебхуков во всех серверных SDK CloudPulse (cloudpulse-sdk, @cloudpulse/node и cloudpulse-go/v2). Подпись передаётся в заголовке X-CloudPulse-Signature-256 формата v1=<hex> (или v1=<new_hex>,v0=<old_hex> в течение 12-часового окна плановой ротации секрета через POST /v2/webhooks/{endpoint_id}/rotate-secret для ролей owner и admin) и рассчитывается по формуле HMAC-SHA256(whsec, "{timestamp}.{raw_body}"). Заголовок X-CloudPulse-Timestamp задаёт Unix-время в секундах с допустимым окном отклонения ±300s, а X-CloudPulse-Event-Id (evt_<ulid>) и X-CloudPulse-Delivery-Id (del_<ulid>) обеспечивают идемпотентность приёмника на всех попытках доставки.
+"""
+enforcement_notes = """
+Верификатор обязан считывать нераспарсенный сырой массив байтов HTTP-тела: предварительная десериализация и повторная сериализация JSON меняют пробелы или порядок ключей, вызывая ошибку ERR_WEBHOOK_SIGNATURE_MISMATCH. Если расхождение часов |now - ts| превышает 300s (как произошло во время инцидента INC-2026-012 от 2026-10-04 при сдвиге NTP на +340s на 2 воркерах подписи, отправившем 28,400 событий в DLQ за 38 минут до 100% восстановления через POST /v2/webhooks/{endpoint_id}/dlq/replay), проверка отклоняет запрос с ERR_WEBHOOK_TIMESTAMP_SKEW. Секрет whsec_<40_hex> используется только для проверки вебхуков и не является Bearer-токеном (передача в Authorization: Bearer возвращает HTTP 401 ERR_AUTH_WRONG_TOKEN_TYPE).
+"""

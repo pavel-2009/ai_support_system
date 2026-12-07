@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Полное руководство по диагностике HTTP 429 в CloudPulse: ERR_RATE_LIMIT_RPS, ERR_SANDBOX_DAILY_CAP, ERR_QUOTA_* и отличие от 503.">
+<title>Диагностика ошибок HTTP 429 и отличие от 503 Backpressure — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 не поддерживают /v1/track (sunset 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>Диагностика ошибок HTTP 429</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#causes-429">4 причины 429</a></li><li><a href="#diag-table">Таблица кодов</a></li><li><a href="#rps-limits">Лимиты RPS</a></li><li><a href="#daily-and-quota">Квоты и лимиты</a></li><li><a href="#headers-retry">Заголовки и SDK</a></li><li><a href="#vs-503">Отличие от 503</a></li></ul></div>
+<div class="sidebar-promo"><p>Используйте POST /v2/events/batch для снижения RPS при высокой нагрузке.</p><a href="hc_overage_and_spending_caps.html">Лимиты оверэйджа</a></div>
+</aside>
+<article class="hc-article">
+<h1>Диагностика ошибок HTTP 429 Too Many Requests и отличие от 503 Backpressure</h1>
+<div class="article-meta"><span>Категория: Устранение неполадок</span> | <span>Обновлено: 2026-11-20</span> | <span>API v2</span></div>
+
+<section id="causes-429">
+<h2>1. Четыре различные причины статуса HTTP 429 в CloudPulse</h2>
+<p>При интеграции с эндпоинтами приёма данных <code>POST /v2/events</code>, <code>POST /v2/events/batch</code> или <code>POST /v2/metrics/ingest</code> команды часто трактуют любой HTTP-ответ <code>429 Too Many Requests</code> исключительно как ограничение скорости запросов в секунду. В архитектуре API v2 CloudPulse статус <code>429</code> объединяет четыре совершенно разных сценария блокировки, и автоматическая стратегия восстановления клиента напрямую зависит от конкретного кода:</p>
+<ol>
+<li><strong><code>ERR_RATE_LIMIT_RPS</code></strong> — кратковременное превышение разрешённой частоты запросов в секунду (sustained или 10-секундного burst) для live-ключа <code>cp_live_</code> либо фиксированного лимита песочницы <code>50 RPS</code> для ключа <code>cp_test_</code>.</li>
+<li><strong><code>ERR_SANDBOX_DAILY_CAP</code></strong> — исчерпание суточного лимита в <code>100,000</code> событий для тестового ключа песочницы <code>cp_test_</code>.</li>
+<li><strong><code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code></strong> — достижение 100% базовой месячной квоты <code>1,000,000</code> событий на тарифе <code>Starter</code>, где модель оверэйджа Pay-As-You-Go не поддерживается.</li>
+<li><strong><code>ERR_QUOTA_SPENDING_CAP_REACHED</code></strong> — достижение настроенного финансового потолка <code>spending_cap_usd</code> на планах <code>Growth</code> или <code>Scale</code> (включая завершение 10% emergency grace buffer, если он был включён на тарифе <code>Scale</code>).</li>
+</ol>
+<p>Чтобы не допустить каскадных сбоев или переполнения локальных очередей в приложении, всегда анализируйте поле <code>error.code</code> в JSON-теле ответа API, а не только числовой статус HTTP. Отметим также, что ошибки конфигурации вроде <code>X-API-Key</code> вместо <code>Authorization: Bearer &lt;key&gt;</code> возвращают <code>401</code> <code>ERR_AUTH_HEADER_INVALID</code>, а обращение к <code>https://eu-central.api.cloudpulse.io</code> с планов <code>Starter</code> или <code>Growth</code> — <code>403</code> <code>ERR_REGION_NOT_ALLOWED</code>.</p>
+</section>
+
+<section id="diag-table">
+<h2>2. Диагностическая таблица кодов 429 и смежного 503</h2>
+<p>Таблица систематизирует ключевые отличия между четырьмя кодами <code>429</code>, статусом перегрузки платформы <code>503</code>, неоплатой <code>402</code> и ошибками размера пакета.</p>
+<table>
+<thead>
+<tr><th>Код ошибки (error.code)</th><th>HTTP статус</th><th>Точный триггер</th><th>Заголовки и окно сброса</th><th>Действие инженера</th></tr>
+</thead>
+<tbody>
+<tr><td>ERR_RATE_LIMIT_RPS</td><td>429</td><td>Превышен live RPS (100/1000/5000) или 50 RPS для cp_test_</td><td>Retry-After + X-RateLimit-* (секунды)</td><td>Ждать Retry-After, перейти на /v2/events/batch</td></tr>
+<tr><td>ERR_SANDBOX_DAILY_CAP</td><td>429</td><td>Отправлено 100,000 событий за сутки по ключу cp_test_</td><td>Сброс в 00:00 UTC следующих суток</td><td>Остановить нагрузочный тест или ждать 00:00 UTC</td></tr>
+<tr><td>ERR_QUOTA_HARD_LIMIT_EXCEEDED</td><td>429</td><td>Исчерпан 1,000,000 событий на плане Starter</td><td>Сброс в 00:00 UTC дня цикла</td><td>Отключить горячие ретраи; owner делает апгрейд</td></tr>
+<tr><td>ERR_QUOTA_SPENDING_CAP_REACHED</td><td>429</td><td>Достигнут spending_cap_usd (и +10% буфер на Scale)</td><td>Сброс в новый месяц или при поднятии капы</td><td>owner повышает spending_cap_usd в биллинге</td></tr>
+<tr><td>ERR_INGEST_QUEUE_BACKPRESSURE</td><td>503</td><td>Временный лаг очереди приёма на стороне CloudPulse</td><td>Обязательный Retry-After (секунды)</td><td>Безопасный backoff-ретрай с Idempotency-Key</td></tr>
+<tr><td>ERR_BILLING_PAYMENT_PAST_DUE</td><td>402</td><td>Просрочка оплаты инвойса достигла 15+ дней</td><td>Автоснятие за 60s после оплаты owner</td><td>owner погашает задолженность в биллинге</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="rps-limits">
+<h2>3. ERR_RATE_LIMIT_RPS: live sustained/burst против 50 RPS в песочнице</h2>
+<p>Ограничитель скорости запросов оценивает входящий трафик на уровне всего воркспейса. Для production-ключей <code>cp_live_</code> допустимая пропускная способность определяется тарифом и включает два порога — устойчивую среднюю скорость (sustained) и кратковременный 10-секундный всплеск (<code>10s burst</code>):</p>
+<ul>
+<li><strong>Starter</strong>: <code>100 RPS</code> sustained и до <code>150 RPS</code> в течение <code>10s</code> burst.</li>
+<li><strong>Growth</strong>: <code>1,000 RPS</code> sustained и до <code>1,500 RPS</code> в течение <code>10s</code> burst.</li>
+<li><strong>Scale</strong>: <code>5,000 RPS</code> sustained и до <code>10,000 RPS</code> в течение <code>10s</code> burst.</li>
+</ul>
+<p>Критически важный нюанс: тестовые ключи <code>cp_test_</code> на <strong>всех тарифах, включая Scale</strong>, жёстко ограничены порогом <strong>50 RPS</strong>. Часто команды, запускающие стресс-тест на staging-стенде с ключом <code>cp_test_</code> в воркспейсе <code>Scale</code>, удивляются ошибке <code>ERR_RATE_LIMIT_RPS</code> уже на 60 запросах в секунду. Повышенные лимиты в тысячи RPS действуют только для ключей <code>cp_live_</code>.</p>
+<p>Наиболее надёжный способ устранить <code>ERR_RATE_LIMIT_RPS</code> без апгрейда тарифа — перевести сервисы с одиночных запросов <code>POST /v2/events</code> на пакетную отправку <code>POST /v2/events/batch</code>. На <code>Starter</code> батч вмещает до <code>100</code> событий (<code>512 KB</code>), на <code>Growth</code> — до <code>500</code> событий (<code>4 MB</code>), на <code>Scale</code> — до <code>1,000</code> событий (<code>10 MB</code>). При упаковке 500 событий в один запрос даже на <code>Growth</code> вы можете передавать сотни тысяч событий в минуту при минимальном RPS. Главное — не превысить лимит размера тела (иначе <code>413</code> <code>ERR_PAYLOAD_TOO_LARGE</code>) и числа элементов в массиве (иначе <code>422</code> <code>ERR_BATCH_COUNT_EXCEEDED</code>).</p>
+</section>
+
+<section id="daily-and-quota">
+<h2>4. Суточный потолок песочницы и квотные блокировки (HARD_LIMIT / SPENDING_CAP)</h2>
+<p>В отличие от секундного <code>ERR_RATE_LIMIT_RPS</code>, блокировки <code>ERR_SANDBOX_DAILY_CAP</code>, <code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code> и <code>ERR_QUOTA_SPENDING_CAP_REACHED</code> являются длительными. Повторять такие запросы через несколько секунд бессмысленно — это приведёт лишь к росту потребления CPU и переполнению локальных буферов:</p>
+<ul>
+<li><strong><code>ERR_SANDBOX_DAILY_CAP</code></strong>: ключ <code>cp_test_</code> уже отправил <code>100,000</code> событий за текущие UTC-сутки. Счётчик сбрасывается строго в <code>00:00 UTC</code>. Напоминаем, что данные песочницы не расходуют платную квоту и хранятся ровно <code>7 days</code>.</li>
+<li><strong><code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code></strong>: воркспейс на плане <code>Starter</code> выбрал все <code>1,000,000</code> событий. Единственный способ немедленно вернуть приём до сброса в <code>00:00 UTC</code> дня расчётного цикла — апгрейд до <code>Growth</code> или <code>Scale</code> силами пользователя <code>owner</code> (для <code>admin</code> смена плана закрыта с ошибкой <code>403</code> <code>ERR_RBAC_OWNER_REQUIRED</code>).</li>
+<li><strong><code>ERR_QUOTA_SPENDING_CAP_REACHED</code></strong>: на планах <code>Growth</code> или <code>Scale</code> достигнут лимит <code>spending_cap_usd</code> (а на <code>Scale</code> при включённом <code>grace_buffer_enabled</code> также исчерпаны +10% суммы или 24-часовое окно буфера). Проверьте остаток через <code>GET /v2/billing/usage</code> с ключом <code>cp_mgmt_</code> и попросите <code>owner</code> увеличить лимит.</li>
+</ul>
+</section>
+
+<section id="headers-retry">
+<h2>5. Чтение заголовков Retry-After и X-RateLimit-* и настройка SDK</h2>
+<p>При срабатывании <code>ERR_RATE_LIMIT_RPS</code> сервер CloudPulse возвращает стандартный набор HTTP-заголовков, который позволяет клиентским очередям вычислить точный момент следующей попытки:</p>
+<pre><code>HTTP/1.1 429 Too Many Requests
+Retry-After: 4
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1795182004
+Content-Type: application/json
+
+{"error":{"code":"ERR_RATE_LIMIT_RPS","message":"Workspace RPS limit exceeded"}}</code></pre>
+<p>Заголовок <code>X-RateLimit-Limit</code> отражает активный потолок окна (например, <code>1000</code> для sustained <code>Growth</code> или <code>50</code> для <code>cp_test_</code>), <code>X-RateLimit-Remaining</code> — оставшееся число токенов, <code>X-RateLimit-Reset</code> — Unix timestamp (в секундах) сброса окна, а <code>Retry-After</code> — рекомендуемую паузу в секундах. Ниже приведён шаблон корректного обработчика ответов на Python с использованием <code>cloudpulse-sdk</code> (<code>>= 2.4.0</code>) или аналогичной обёртки в Node.js (<code>@cloudpulse/node >= 3.2.0</code>):</p>
+<pre><code>if resp.status_code == 429:
+    code = resp.json()["error"]["code"]
+    if code == "ERR_RATE_LIMIT_RPS":
+        wait_s = int(resp.headers.get("Retry-After", 2))
+        time.sleep(wait_s + random.uniform(0.1, 0.5))
+    else:
+        alert_ops_and_spool_to_disk(code)</code></pre>
+<p>При безопасной повторной отправке обязательно передавайте заголовок <code>Idempotency-Key</code>. CloudPulse хранит этот ключ ровно <code>24h</code>: если повторный запрос придёт с тем же <code>Idempotency-Key</code>, но изменённым SHA-256 телом, сервер отклонит его с HTTP <code>409</code> <code>ERR_IDEMPOTENCY_CONFLICT</code>.</p>
+<p>При использовании Node.js и TypeScript в пакете <code>@cloudpulse/node</code> версии <code>&gt;= 3.2.0</code> (требуется Node 18+) а также в Go-модуле <code>github.com/cloudpulse-io/cloudpulse-go/v2</code> (версии <code>&gt;= v2.1.0</code>, Go 1.21+) встроенная логика клиента автоматически классифицирует коды ответа и отделяет временный троттлинг от жёсткой квоты. Чтобы избежать массового накопления повторов при пиковом трафике, соблюдайте три инженерных правила: всегда ограничивайте максимальное число параллельных HTTP-соединений на воркере, сбрасывайте накопленный буфер на <code>POST /v2/events/batch</code> либо по размеру пакета, либо по таймеру (например, каждые 500 мс), и никогда не включайте ключи <code>cp_test_</code> в нагрузочных пайплайнах, ожидающих production-пропускной способности.</p>
+</section>
+
+<section id="vs-503">
+<h2>6. Различие между 429 и 503 ERR_INGEST_QUEUE_BACKPRESSURE</h2>
+<p>Коды <code>429</code> и <code>503</code> отражают принципиально разные стороны инцидента. Любой код <code>429</code> сигнализирует, что воркспейс исчерпал собственные лимиты тарифа или песочницы. Напротив, ответ <code>503</code> с кодом <code>ERR_INGEST_QUEUE_BACKPRESSURE</code> означает временную перегрузку внутренней очереди приёма на стороне платформы CloudPulse (как, например, во время зафиксированного инцидента <code>INC-2026-009</code> в регионе <code>eu-central</code>).</p>
+<p>В отличие от квотных стопов <code>ERR_QUOTA_*</code>, ошибка <code>503 ERR_INGEST_QUEUE_BACKPRESSURE</code> всегда является транзиентной: сервер обязательно добавляет заголовок <code>Retry-After</code>, и клиент должен выполнять экспоненциальный backoff с jitter, сохраняя неизменный <code>Idempotency-Key</code> для исключения дублирования событий. Отличайте также эти ответы от частичного успеха пакета: если в <code>POST /v2/events/batch</code> часть элементов нарушает допустимое окно <code>timestamp</code> (от <code>-72h</code> до <code>+15m</code>, иначе <code>422</code> <code>ERR_TIMESTAMP_OUT_OF_RANGE</code>) или глубину <code>properties</code> (свыше <code>16</code> уровней, иначе <code>422</code> <code>ERR_SCHEMA_VALIDATION_FAILED</code>), платформа вернёт <code>207 Multi-Status</code> — в таком случае повторно отправлять нужно только отклонённые записи из массива <code>errors[]</code>.</p>
+<p>Для быстрой локализации массовых сбоев приёма данных в продакшне используйте следующий пошаговый чек-лист диагностики:</p>
+<ol>
+<li>Проверьте статус платформы на <code>status.cloudpulse.io</code> и поле <code>error.code</code> в ответе шлюза, чтобы сразу разделить клиентские лимиты <code>429</code>, финансовую блокировку <code>402 ERR_BILLING_PAYMENT_PAST_DUE</code> и серверный <code>503 ERR_INGEST_QUEUE_BACKPRESSURE</code>.</li>
+<li>Убедитесь, что используется корректный префикс ключа (<code>cp_live_</code> для продакшна вместо <code>cp_test_</code> с лимитом <code>50 RPS</code> и <code>100,000</code> событий в сутки, и никогда не секрет вебхука <code>whsec_</code>, вызывающий <code>401 ERR_AUTH_WRONG_TOKEN_TYPE</code>).</li>
+<li>Сверьте текущий остаток квоты и порог <code>spending_cap_usd</code> через <code>GET /v2/billing/usage</code>, а также проверьте целевой эндпоинт: <code>https://api.cloudpulse.io</code> доступен на всех тарифах, а <code>https://eu-central.api.cloudpulse.io</code> — только на <code>Scale</code>.</li>
+</ol>
+<p>Соблюдение этих простых правил диагностики помогает командам разработки разделять временные всплески трафика, ограничения тестовой среды и реальное исчерпание квот воркспейса. При настройке мониторинга рекомендуется завести отдельный алерт на появление кодов <code>ERR_QUOTA_HARD_LIMIT_EXCEEDED</code> и <code>ERR_QUOTA_SPENDING_CAP_REACHED</code>, чтобы инженерная команда и владелец воркспейса в роли <code>owner</code> сразу получали уведомление о необходимости расширить бюджетный потолок или обновить тарифный план, не дожидаясь заполнения локальных буферов приложений. Грамотная настройка пакетной отправки и экспоненциальных пауз позволяет сохранять стабильность приёма событий даже в периоды резкого роста нагрузки.</p>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>

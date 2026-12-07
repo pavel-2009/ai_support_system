@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Настройка корпоративной аутентификации CloudPulse: Google Workspace OAuth, SAML 2.0 аддон, SCIM 2.0, маппинг групп и лимиты мест.">
+<title>Настройка SSO, Google Workspace OAuth, SAML 2.0 и SCIM 2.0 — База знаний CloudPulse</title>
+<style>
+body{margin:0;font-family:sans-serif;color:#18202c;background:#f8fafc;line-height:1.5}
+.announcement-banner{background:#1d4ed8;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.cp-header,.cp-global-footer{background:#0f172a;color:#e2e8f0;padding:10px 20px}
+.hc-layout{max-width:1160px;margin:16px auto;display:grid;grid-template-columns:230px 1fr;gap:20px}
+.hc-article{background:#fff;padding:20px;border:1px solid #e2e8f0;border-radius:6px}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<div class="announcement-banner">API v2: новые воркспейсы после 2026-09-01 используют API v2 (sunset /v1/track 2027-01-15).</div>
+<header class="cp-header"><nav class="cp-global-nav" aria-label="Главное меню"><a href="/docs">Docs</a> <a href="hc_pricing_and_plan_comparison.html">Тарифы</a> <a href="hc_troubleshooting_429_errors.html">Ошибки 429</a> <a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a> <a href="release_notes_2026_q4.html">Релизы</a><form class="cp-search" action="/search" method="get"><input type="search" name="q" placeholder="Поиск"><button type="submit">Найти</button></form></nav></header>
+<nav class="breadcrumbs" aria-label="Навигация"><a href="/">CloudPulse</a> / <a href="/help_center/">Справка</a> / <span>SSO, SAML 2.0 и SCIM 2.0</span></nav>
+<main class="hc-layout">
+<aside class="hc-sidebar">
+<div class="sidebar-nav"><strong>Разделы</strong><ul><li><a href="hc_pricing_and_plan_comparison.html">Тарифы</a></li><li><a href="hc_overage_and_spending_caps.html">Оверэйдж</a></li><li><a href="hc_troubleshooting_429_errors.html">Ошибки 429</a></li><li><a href="hc_webhook_auto_disable_recovery.html">Вебхуки</a></li><li><a href="hc_sso_saml_and_scim_setup.html">SSO и SCIM</a></li><li><a href="hc_data_retention_and_gdpr_deletion.html">GDPR и сроки</a></li><li><a href="hc_sla_uptime_and_credits.html">SLA и кредиты</a></li><li><a href="release_notes_2026_q3.html">Q3 2026</a></li><li><a href="release_notes_2026_q4.html">Q4 2026</a></li></ul></div>
+<div class="sidebar-toc"><strong>В статье</strong><ul><li><a href="#sso-plans">Доступность и seats</a></li><li><a href="#sso-matrix">Таблица функций SSO</a></li><li><a href="#google-oauth">Google Workspace OAuth</a></li><li><a href="#saml-setup">Настройка SAML 2.0</a></li><li><a href="#scim-setup">Провижининг SCIM 2.0</a></li><li><a href="#role-mapping">Маппинг групп и owner</a></li></ul></div>
+<div class="sidebar-promo"><p>Автоматизируйте выдачу и отзыв доступов с SCIM 2.0 на тарифе Scale.</p><a href="hc_pricing_and_plan_comparison.html">Сравнить планы</a></div>
+</aside>
+<article class="hc-article">
+<h1>Настройка корпоративной аутентификации: Google Workspace OAuth, SAML 2.0 и SCIM 2.0</h1>
+<div class="article-meta"><span>Категория: Доступ и безопасность</span> | <span>Обновлено: 2026-11-22</span> | <span>RBAC и IdP</span></div>
+
+<section id="sso-plans">
+<h2>1. Методы аутентификации и лимиты рабочих мест (Seats) по тарифам</h2>
+<p>CloudPulse поддерживает централизованный вход сотрудников (Single Sign-On) и автоматическое управление учётными записями в зависимости от тарифа воркспейса. Настройка и изменение параметров корпоративного входа, приглашение новых пользователей и привязка доменов доступны исключительно ролям <code>owner</code> и <code>admin</code>. Попытка пользователя с ролью <code>developer</code> модифицировать настройки SSO/SCIM отклоняется с ошибкой HTTP <code>403</code> <code>ERR_RBAC_ADMIN_REQUIRED</code> (или <code>ERR_RBAC_ROLE_FORBIDDEN</code>), а роль <code>viewer</code> ограничена чтением с ответом <code>403</code> <code>ERR_RBAC_READ_ONLY</code>.</p>
+<ul>
+<li><strong>Starter (до 5 seats)</strong>: корпоративное SSO и SCIM не поддерживаются — команды используют стандартный вход по email/паролю и двухфакторную аутентификацию (2FA). Запрос API на активацию SSO на плане <code>Starter</code> возвращает HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>.</li>
+<li><strong>Growth (до 25 seats)</strong>: в базовую стоимость включён вход через <strong>Google Workspace OAuth</strong>. Дополнительно <code>owner</code> может подключить платный аддон <strong>SAML 2.0 за $75/мес</strong>, но протокол автоматической синхронизации <strong>SCIM 2.0 на Growth недоступен</strong>.</li>
+<li><strong>Scale (100 seats включено, дополнительные места по $12/мес)</strong>: полноценный стек <strong>SAML 2.0 + SCIM 2.0</strong> уже включён в базовую стоимость тарифа без доплат за модуль SSO, наряду с Google Workspace OAuth.</li>
+</ul>
+<p>Обратите внимание, что подключение платного аддона SAML 2.0 на <code>Growth</code> и оплату дополнительных мест свыше 100 на <code>Scale</code> (как любые биллинговые изменения) должен подтвердить <code>owner</code> — попытка <code>admin</code> оформить платный аддон возвращает HTTP <code>403</code> <code>ERR_RBAC_OWNER_REQUIRED</code>.</p>
+</section>
+
+<section id="sso-matrix">
+<h2>2. Сравнительная таблица SSO, SCIM и лимитов мест</h2>
+<p>Сводка возможностей корпоративной аутентификации, ограничений количества пользователей и поддерживаемых сценариев автоматизации представлена ниже.</p>
+<table>
+<thead>
+<tr><th>Параметр аутентификации</th><th>Starter</th><th>Growth</th><th>Scale</th></tr>
+</thead>
+<tbody>
+<tr><td>Включено рабочих мест (seats)</td><td>5 seats (фиксированный предел)</td><td>25 seats (фиксированный предел)</td><td>100 seats (+$12/мес за доп. место)</td></tr>
+<tr><td>Google Workspace OAuth</td><td>Нет (ERR_PLAN_FEATURE_RESTRICTED)</td><td>Включён в тариф</td><td>Включён в тариф</td></tr>
+<tr><td>SAML 2.0 (корпоративный IdP)</td><td>Нет (ERR_PLAN_FEATURE_RESTRICTED)</td><td>Аддон $75/мес (без SCIM)</td><td>Включён в тариф</td></tr>
+<tr><td>SCIM 2.0 (авто-провижининг)</td><td>Нет</td><td>Нет (ERR_PLAN_FEATURE_RESTRICTED)</td><td>Включён в тариф</td></tr>
+<tr><td>Маппинг групп IdP на роли RBAC</td><td>Недоступно</td><td>Через SAML-атрибуты (при аддоне)</td><td>Через SAML и SCIM 2.0 группы</td></tr>
+<tr><td>Назначение роли owner через SSO/SCIM</td><td>Запрещено</td><td>Запрещено</td><td>Запрещено (только ручная передача)</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="google-oauth">
+<h2>3. Подключение Google Workspace OAuth на планах Growth и Scale</h2>
+<p>Для компаний, использующих Google Workspace, настройка входа занимает несколько минут и не требует установки отдельных платных аддонов на тарифах <code>Growth</code> и <code>Scale</code>. Чтобы включить политику входа, пользователь в роли <code>owner</code> или <code>admin</code> открывает раздел безопасности воркспейса и выполняет следующие шаги:</p>
+<ol>
+<li>Добавляет корпоративный домен (например, <code>acme-corp.io</code>) и подтверждает владение им с помощью TXT-записи в DNS.</li>
+<li>Активирует провайдер <strong>Google Workspace OAuth</strong> и при необходимости включает режим обязательного SSO (запрет входа по локальному паролю для ролей <code>admin</code>, <code>developer</code> и <code>viewer</code>).</li>
+<li>Задаёт роль по умолчанию (обычно <code>viewer</code> или <code>developer</code>) для новых сотрудников домена при первом входе, если в воркспейсе остаются свободные места из лимита <code>25</code> (<code>Growth</code>) или <code>100</code>+ (<code>Scale</code>).</li>
+</ol>
+<p>Независимо от строгой политики SSO, единственный владелец воркспейса (<code>owner</code>) всегда сохраняет резервный вход с использованием email, пароля и 2FA на случай сбоя внешнего провайдера идентификации. При превышении лимита мест на плане <code>Growth</code> (25 пользователей) или <code>Starter</code> (5 пользователей) новые сотрудники не смогут войти в воркспейс, пока <code>admin</code> или <code>owner</code> не освободят неактивные учётные записи или не выполнят апгрейд на <code>Scale</code>.</p>
+</section>
+
+<section id="saml-setup">
+<h2>4. Настройка SAML 2.0 (аддон $75/мес на Growth и встроенно на Scale)</h2>
+<p>Интеграция по стандарту <strong>SAML 2.0</strong> позволяет подключить любой корпоративный провайдер идентификации (IdP) с централизованной проверкой сессий. На плане <code>Growth</code> предварительно необходимо, чтобы <code>owner</code> активировал аддон SAML 2.0 стоимостью <code>$75/мес</code>; на плане <code>Scale</code> опция активна сразу. После этого <code>owner</code> или <code>admin</code> выполняют конфигурацию обмена метаданными:</p>
+<ul>
+<li>Из интерфейса CloudPulse копируются реквизиты Service Provider (SP): уникальный <code>Entity ID</code>, адрес <code>ACS URL</code> (Assertion Consumer Service) и требование к формату идентификатора <code>NameID</code> (должен передаваться корпоративный email-адрес пользователя).</li>
+<li>В приложение CloudPulse на стороне вашего IdP загружаются реквизиты SP, а обратно в CloudPulse импортируется XML-файл метаданных IdP либо вручную указываются <code>IdP SSO URL</code>, <code>IdP Issuer</code> и публичный X.509 сертификат подписи утверждений (assertions).</li>
+<li>Обязательно выполняется тестовый вход (Test SAML Connection) до перевода всех пользователей на строгий режим SAML, чтобы исключить блокировку текущей административной сессии из-за опечатки в сертификате или <code>NameID</code>.</li>
+</ul>
+<p>Важное эксплуатационное отличие тарифов: на <code>Growth</code> с SAML-аддоном работает только вход и Just-In-Time (JIT) создание профиля при первой авторизации, тогда как <strong>SCIM 2.0 отсутствует</strong>. Это означает, что при увольнении сотрудника его сессия блокируется на уровне вашего IdP (он не сможет пройти SAML-аутентификацию), но сама учётная запись и занятое ей место (seat) в CloudPulse должны удаляться администратором <code>admin</code> или <code>owner</code> вручную.</p>
+</section>
+
+<section id="scim-setup">
+<h2>5. Автоматический провижининг и отзыв доступов через SCIM 2.0 (Scale)</h2>
+<p>На тарифе <code>Scale</code> вместе с SAML 2.0 предоставляется полноценный API провижининга стандарта <strong>SCIM 2.0</strong>. Использование SCIM 2.0 полностью автоматизирует жизненный цикл пользователей и избавляет команды безопасности от ручной ревизии прав. Для настройки SCIM 2.0 <code>owner</code> или <code>admin</code> генерируют в разделе безопасности воркспейса долгоживущий SCIM Bearer-токен и копируют базовый URL эндпоинта (<code>SCIM Base URL</code>).</p>
+<p>После сохранения SCIM Base URL и токена в вашем IdP система обеспечивает синхронизацию по четырём сценариям:</p>
+<ol>
+<li>Автоматическое создание учётных записей (<code>POST /Users</code>) при добавлении сотрудника в назначенную группу IdP, не дожидаясь его первого входа.</li>
+<li>Обновление имени и статуса активности пользователя при смене должности или отдела.</li>
+<li>Мгновенная деактивация (<code>active: false</code>) и автоматическое освобождение занятого рабочего места (seat) при увольнении сотрудника или исключении его из группы в IdP.</li>
+<li>Прозрачный учёт вместимости: если базовая квота <code>100</code> seats на <code>Scale</code> заполнена, SCIM-синхронизация допускает добавление новых сотрудников с автоматическим биллингом по ставке <code>$12/мес</code> за каждое дополнительное место сверх 100 (если в политике биллинга <code>owner</code> разрешено автоматическое расширение мест).</li>
+</ol>
+<p>Напоминаем, что любая попытка обратиться к SCIM-настройкам в воркспейсе на плане <code>Growth</code> или <code>Starter</code> отклоняется с HTTP <code>403</code> <code>ERR_PLAN_FEATURE_RESTRICTED</code>.</p>
+<p>При эксплуатации SCIM 2.0 важно учитывать жизненный цикл выдаваемых учётных записей и API-ключей. Деактивация сотрудника через SCIM 2.0 немедленно завершает его активные веб-сессии в панели управления CloudPulse и закрывает доступ к созданию или просмотру любых ресурсов. Если уволенный инженер ранее выпускал персональные токены или управлял интеграциями, администратор в роли <code>admin</code> или владелец <code>owner</code> обязан провести аудит существующих ключей на эндпоинте <code>GET /v2/keys</code> и при необходимости выполнить экстренный отзыв через <code>DELETE /v2/keys/{key_id}</code>, который блокирует ключ на всех edge-узлах платформы в течение 15 секунд с ошибкой <code>ERR_AUTH_KEY_REVOKED</code>. Рекомендуется также регулярно проверять журнал аудита безопасности, который сохраняется в течение <code>365 days</code> на тарифе <code>Scale</code>, чтобы отслеживать все события провижининга и изменения ролей пользователей.</p>
+</section>
+
+<section id="role-mapping">
+<h2>6. Маппинг групп IdP на роли RBAC и жёсткая защита роли owner</h2>
+<p>Чтобы не назначать права вручную каждому новому инженеру, CloudPulse поддерживает автоматический маппинг групп IdP (через SCIM 2.0 или SAML-атрибут <code>cloudpulse_role</code>) на три управляемые роли RBAC:</p>
+<ul>
+<li><strong><code>admin</code></strong>: управляет пользователями, SSO/SCIM, всеми API-ключами (<code>cp_live_</code>, <code>cp_test_</code>, <code>cp_mgmt_</code>), <code>allowed_cidrs</code>, включением <code>auto_disabled</code> вебхуков, ротацией <code>whsec_</code> и GDPR-удалениями, а также читает биллинг (read-only).</li>
+<li><strong><code>developer</code></strong>: работает с песочницей <code>cp_test_</code> и <code>test</code>-вебхуками, редактирует фильтры <code>live</code>-вебхуков, запускает реплей DLQ, настраивает алерты (включая <code>silence</code> до <code>24h</code>) и дашборды, но видит лишь маскированный префикс <code>cp_live_8a3f****</code>.</li>
+<li><strong><code>viewer</code></strong>: только чтение дашбордов, метрик и поиска событий с автоматическим маскированием PII как <code>[REDACTED]</code> и скрытыми телами вебхуков.</li>
+</ul>
+<pre><code>// Пример соответствия групп IdP ролям RBAC в настройках маппинга
+{
+  "idp_group_mappings": [
+    { "group": "cloudpulse-admins", "role": "admin" },
+    { "group": "cloudpulse-developers", "role": "developer" },
+    { "group": "cloudpulse-viewers", "role": "viewer" }
+  ]
+}</code></pre>
+<p><strong>Критически важное правило безопасности</strong>: роль <strong><code>owner</code> никогда не назначается и не может быть изменена через SCIM 2.0 или SAML-маппинг групп</strong>. В каждом воркспейсе существует строго один <code>owner</code>, который единственный контролирует смену тарифа, платёжные карты, <code>spending_cap_usd</code>, <code>grace_buffer_enabled</code>, подписание DPA и удаление воркспейса. Если в группе IdP передать значение <code>owner</code>, маппинг проигнорирует его и либо отклонит операцию, либо применит роль по умолчанию. Передача прав <code>owner</code> другому сотруднику выполняется исключительно вручную текущим владельцем через панель управления с обязательным подтверждением 2FA и прохождением <strong>24-часового security hold</strong>. Если сотрудник входит сразу в несколько групп IdP с разными ролями, приоритет определяется по старшинству роли в настройках маппинга, что позволяет безопасно выдавать права администратора только членам выделенной группы безопасности. При отсутствии совпадений в таблице маппинга пользователю присваивается минимальная роль наблюдателя для предотвращения избыточных привилегий в рабочей среде организации.</p>
+</section>
+</article>
+</main>
+<div class="cookie-banner" id="cookie-notice"><span>Мы используем технические cookie для работы документации.</span> <button type="button" onclick="acceptCookies()">Принять</button></div>
+<footer class="cp-global-footer"><div class="footer-links"><a href="https://status.cloudpulse.io">Статус</a> | <a href="hc_sla_uptime_and_credits.html">SLA</a> | <a href="hc_data_retention_and_gdpr_deletion.html">GDPR</a> | <a href="mailto:support@cloudpulse.io">Поддержка</a></div><p>© 2026 CloudPulse Inc. api.cloudpulse.io</p></footer>
+<script>
+function acceptCookies(){var b=document.getElementById('cookie-notice');if(b){b.style.display='none';localStorage.setItem('cp_cookies','1');}}
+document.addEventListener('DOMContentLoaded',function(){if(localStorage.getItem('cp_cookies')==='1'){var b=document.getElementById('cookie-notice');if(b)b.style.display='none';}});
+</script>
+</body>
+</html>
