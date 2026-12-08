@@ -33,4 +33,3 @@ class RAGDocument(BaseModel):
     path: Path = Field(..., description="Document path.")
     blocks: List[RAGBlock] = Field(..., description="List of blocks.")
     metadata: Dict[str, Any] = Field(..., description="Document metadata.")
-    embedding: List[float] = Field(..., description="Document embedding.")
