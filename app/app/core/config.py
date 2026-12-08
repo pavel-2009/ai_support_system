@@ -1,6 +1,7 @@
 """Базовая конфигурация приложения."""
 
 import os
+import pathlib
 
 from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,7 @@ class Settings(BaseSettings):
     REDOC_URL: str = "/redoc"
     OPENAPI_URL: str = "/openapi.json"
     API_PREFIX: str = "/api"
+    RAG_DATA_PATH: pathlib.Path = pathlib.Path("knowledge_base")
 
     # === Logging ===
     LOG_DIR: str = "logs"
