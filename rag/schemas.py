@@ -21,6 +21,7 @@ class RAGBlock(BaseModel):
     """RAG block."""
 
     id: str = Field(..., description="Block ID.")
+    document_id: str = Field(..., description="Document ID.")
     text: str = Field(..., description="Block text.")
     metadata: Dict[str, Any] = Field(..., description="Block metadata.")
 
