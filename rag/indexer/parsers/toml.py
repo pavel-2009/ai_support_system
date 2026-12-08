@@ -6,7 +6,7 @@ import uuid
 from typing import List, Dict, Any
 
 from rag.indexer.parsers.base import RAGParser
-from rag.indexer.schemas import RAGDocument, RAGBlock
+from rag.schemas import RAGDocument, RAGBlock
 from rag.exceptions import RAGParseError
 
 
