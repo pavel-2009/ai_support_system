@@ -74,5 +74,3 @@ class YAMLParser(RAGParser):
             return result
 
         return f"## {key}\n{value}\n\n"
-    
-print(YAMLParser().parse(pathlib.Path("knowledge_base/configs/plans_matrix.yaml")))
