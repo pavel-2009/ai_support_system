@@ -1,6 +1,7 @@
 """RAG document parsers."""
 
 from rag.indexer.parsers.base import RAGParser
+from rag.indexer.parsers.csv import CSVParser
 from rag.indexer.parsers.html import HTMLParser
 from rag.indexer.parsers.json import JSONParser
 from rag.indexer.parsers.jsonl import JSONLParser
@@ -16,6 +17,7 @@ __all__ = [
     "TXTParser",
     "MDParser",
     "HTMLParser",
+    "CSVParser",
     "JSONParser",
     "JSONLParser",
 ]
