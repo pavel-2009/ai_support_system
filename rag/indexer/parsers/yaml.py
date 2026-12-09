@@ -3,12 +3,12 @@
 import yaml
 import pathlib
 
-from rag.indexer.parsers.base import BaseParser
+from rag.indexer.parsers.base import RAGParser
 from rag.schemas import RAGBlock, RAGDocument
 from rag.exceptions import RAGParseError
 
 
-class YAMLParser(BaseParser):
+class YAMLParser(RAGParser):
     """YAML parser"""
 
     def parse(self, path: pathlib.Path) -> RAGDocument:
@@ -23,3 +23,5 @@ class YAMLParser(BaseParser):
             raise RAGParseError(f"Unexpected error parsing YAML file {path}: {str(e)}")
 
         return data
+
+print(YAMLParser().parse(pathlib.Path("knowledge_base/configs/plans_matrix.yaml")))
