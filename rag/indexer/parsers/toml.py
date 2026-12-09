@@ -21,7 +21,7 @@ class TOMLParser(RAGParser):
             with open(file_path, "rb") as f:
                 data = tomllib.load(f)
         except Exception as exc:
-            raise RAGParseError(f"Failed to parse TOML file: {exc}") from exc
+            raise RAGParseError(f"Failed to parse TOML file {file_path}: {exc}") from exc
 
         document_id = str(uuid.uuid4())
         blocks: List[RAGBlock] = []
@@ -32,46 +32,26 @@ class TOMLParser(RAGParser):
                 root_scalars[key] = value
                 continue
 
-            block = RAGBlock(
-                id=str(uuid.uuid4()),
-                document_id=document_id,
-                text=self._format_section(key, value),
-                metadata={
-                    "source": str(file_path),
-                    "file_name": file_path.name,
-                    "section": key,
-                    "type": "toml_section",
-                },
+            blocks.append(
+                self._make_block(
+                    document_id,
+                    file_path,
+                    format_structured_block(key, value),
+                    block_type="toml_section",
+                    section=key,
+                )
             )
-            blocks.append(block)
 
         if root_scalars:
             blocks.insert(
                 0,
-                RAGBlock(
-                    id=str(uuid.uuid4()),
-                    document_id=document_id,
-                    text=self._format_section("root", root_scalars),
-                    metadata={
-                        "source": str(file_path),
-                        "file_name": file_path.name,
-                        "section": "root",
-                        "type": "toml_root",
-                    },
+                self._make_block(
+                    document_id,
+                    file_path,
+                    format_structured_block("root", root_scalars),
+                    block_type="toml_root",
+                    section="root",
                 ),
             )
 
-        return RAGDocument(
-            id=document_id,
-            path=file_path,
-            blocks=blocks,
-            metadata={
-                "source": str(file_path),
-                "file_name": file_path.name,
-                "type": "toml",
-            },
-        )
-
-    def _format_section(self, section_name: str, data: dict[str, Any]) -> str:
-        """Format TOML dictionary into clean structured text for BGE embeddings."""
-        return format_structured_block(section_name, data)
+        return self._make_document(document_id, file_path, blocks, doc_type="toml")

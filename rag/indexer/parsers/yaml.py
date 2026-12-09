@@ -1,7 +1,7 @@
 """YAML parser for indexer."""
 
 import pathlib
-from typing import Any, List
+from typing import List
 import uuid
 import yaml
 
@@ -18,47 +18,25 @@ class YAMLParser(RAGParser):
         file_path = pathlib.Path(path)
 
         try:
-            with open(file_path, encoding="utf-8") as f:
-                data = yaml.safe_load(f)
+            data = yaml.safe_load(self._read_text(file_path)) or {}
+        except RAGParseError:
+            raise
         except yaml.YAMLError as exc:
             raise RAGParseError(f"Error parsing YAML file {file_path}: {exc}") from exc
-        except Exception as exc:
-            raise RAGParseError(f"Unexpected error parsing YAML file {file_path}: {exc}") from exc
 
-        if data is None:
-            data = {}
-        elif not isinstance(data, dict):
+        if not isinstance(data, dict):
             raise RAGParseError(f"YAML root must be a mapping in {file_path}")
 
         document_id = str(uuid.uuid4())
-        blocks: List[RAGBlock] = []
-
-        for key, value in data.items():
-            section = str(key)
-            block = RAGBlock(
-                id=str(uuid.uuid4()),
-                document_id=document_id,
-                text=self._format_text(section, value),
-                metadata={
-                    "source": str(file_path),
-                    "file_name": file_path.name,
-                    "section": section,
-                    "type": "yaml_section",
-                },
+        blocks: List[RAGBlock] = [
+            self._make_block(
+                document_id,
+                file_path,
+                format_structured_block(str(key), value),
+                block_type="yaml_section",
+                section=str(key),
             )
-            blocks.append(block)
+            for key, value in data.items()
+        ]
 
-        return RAGDocument(
-            id=document_id,
-            path=file_path,
-            blocks=blocks,
-            metadata={
-                "source": str(file_path),
-                "file_name": file_path.name,
-                "type": "yaml",
-            },
-        )
-
-    def _format_text(self, key: str, value: Any) -> str:
-        """Format YAML section into clean BGE-friendly text."""
-        return format_structured_block(key, value)
+        return self._make_document(document_id, file_path, blocks, doc_type="yaml")

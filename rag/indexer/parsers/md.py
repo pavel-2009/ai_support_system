@@ -1,16 +1,15 @@
-"""Markdown parser for indexer."""
+"""Markdown parser for indexer using markdown-it-py."""
 
 import pathlib
-import re
 from typing import List, Optional, Tuple
 import uuid
 
-from rag.exceptions import RAGParseError
+from markdown_it import MarkdownIt
+
 from rag.indexer.parsers.base import RAGParser, normalize_text_for_bge
 from rag.schemas import RAGBlock, RAGDocument
 
-_ATX_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_MD = MarkdownIt()
 
 
 class MDParser(RAGParser):
@@ -19,112 +18,69 @@ class MDParser(RAGParser):
     def parse(self, path: pathlib.Path | str) -> RAGDocument:
         """Parse Markdown file and return RAGDocument."""
         file_path = pathlib.Path(path)
-
-        try:
-            raw_text = file_path.read_text(encoding="utf-8")
-        except Exception as exc:
-            raise RAGParseError(f"Failed to read Markdown file {file_path}: {exc}") from exc
+        raw_text = self._read_text(file_path)
 
         document_id = str(uuid.uuid4())
         doc_title, sections = self._split_sections(raw_text)
+        extra_title = {"title": doc_title} if doc_title else {}
+
         blocks: List[RAGBlock] = []
-
         for section_title, section_body in sections:
-            if doc_title and section_title != doc_title:
-                full_text = normalize_text_for_bge(f"# {doc_title}\n\n{section_body}")
-            else:
-                full_text = normalize_text_for_bge(section_body)
-
+            raw_block = (
+                f"# {doc_title}\n\n{section_body}"
+                if doc_title and section_title != doc_title
+                else section_body
+            )
+            full_text = normalize_text_for_bge(raw_block)
             if not full_text:
                 continue
 
-            metadata = {
-                "source": str(file_path),
-                "file_name": file_path.name,
-                "section": section_title,
-                "type": "md_section",
-            }
-            if doc_title:
-                metadata["title"] = doc_title
-
             blocks.append(
-                RAGBlock(
-                    id=str(uuid.uuid4()),
-                    document_id=document_id,
-                    text=full_text,
-                    metadata=metadata,
+                self._make_block(
+                    document_id,
+                    file_path,
+                    full_text,
+                    block_type="md_section",
+                    section=section_title,
+                    **extra_title,
                 )
             )
 
-        doc_metadata = {
-            "source": str(file_path),
-            "file_name": file_path.name,
-            "type": "md",
-        }
-        if doc_title:
-            doc_metadata["title"] = doc_title
-
-        return RAGDocument(
-            id=document_id,
-            path=file_path,
-            blocks=blocks,
-            metadata=doc_metadata,
-        )
+        return self._make_document(document_id, file_path, blocks, doc_type="md", **extra_title)
 
     def _split_sections(
         self, raw_text: str
     ) -> Tuple[Optional[str], List[Tuple[str, str]]]:
-        """Split Markdown into sections by top-level headings outside fenced code blocks."""
+        """Split Markdown into sections using markdown-it-py heading tokens."""
         normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
         lines = normalized.split("\n")
+        tokens = _MD.parse(normalized)
 
-        headings: List[Tuple[int, int, str]] = []
-        in_fence = False
-        fence_marker = ""
+        headings: List[Tuple[int, int, str]] = [
+            (token.map[0], int(token.tag[1:]), tokens[idx + 1].content.strip())
+            for idx, token in enumerate(tokens)
+            if token.type == "heading_open" and token.map
+        ]
 
-        for idx, line in enumerate(lines):
-            fence_match = _FENCE_RE.match(line)
-            if fence_match:
-                marker = fence_match.group(1)
-                if not in_fence:
-                    in_fence = True
-                    fence_marker = marker
-                elif marker == fence_marker:
-                    in_fence = False
-                    fence_marker = ""
-                continue
-
-            if in_fence:
-                continue
-
-            heading_match = _ATX_HEADING_RE.match(line)
-            if heading_match:
-                level = len(heading_match.group(1))
-                title = heading_match.group(2).strip()
-                headings.append((idx, level, title))
+        if not headings:
+            body = normalize_text_for_bge(normalized)
+            return None, [("body", body)] if body else []
 
         h1_headings = [h for h in headings if h[1] == 1]
         h2_headings = [h for h in headings if h[1] == 2]
 
         doc_title: Optional[str] = h1_headings[0][2] if len(h1_headings) == 1 else None
 
-        if len(h1_headings) == 1 and h2_headings:
+        if doc_title and h2_headings:
             split_points = h2_headings
-            h1_line_idx = h1_headings[0][0]
-            first_h2_idx = h2_headings[0][0]
-            intro_body = normalize_text_for_bge("\n".join(lines[h1_line_idx + 1 : first_h2_idx]))
-        elif h1_headings:
-            split_points = h1_headings
-            intro_body = ""
-        elif headings:
-            min_level = min(h[1] for h in headings)
-            split_points = [h for h in headings if h[1] == min_level]
-            intro_body = normalize_text_for_bge("\n".join(lines[: split_points[0][0]]))
+            intro_start = h1_headings[0][0] + 1
         else:
-            body = normalize_text_for_bge(normalized)
-            return None, [("body", body)] if body else []
+            min_level = min(level for _, level, _ in headings)
+            split_points = [h for h in headings if h[1] == min_level]
+            intro_start = 0
 
         sections: List[Tuple[str, str]] = []
+        intro_body = normalize_text_for_bge("\n".join(lines[intro_start : split_points[0][0]]))
         if intro_body:
             sections.append((doc_title or "intro", intro_body))
 
