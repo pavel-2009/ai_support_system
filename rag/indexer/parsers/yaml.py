@@ -2,6 +2,8 @@
 
 import yaml
 import pathlib
+from typing import List
+import uuid
 
 from rag.indexer.parsers.base import RAGParser
 from rag.schemas import RAGBlock, RAGDocument
@@ -22,6 +24,37 @@ class YAMLParser(RAGParser):
         except Exception as e:
             raise RAGParseError(f"Unexpected error parsing YAML file {path}: {str(e)}")
 
-        return data
+        document_id: str = str(uuid.uuid4())
 
+        blocks: List[RAGBlock] = []
+
+        for key, value in data.items():
+            block = RAGBlock(
+                id=str(uuid.uuid4()),
+                document_id=document_id,
+                text=self._format_text(key, value),
+                metadata={
+                    "source": str(path),
+                    "file_name": path.name,
+                    "section": key,
+                    "type": "yaml_section",
+                }
+            )
+
+            blocks.append(block)
+
+        return RAGDocument(
+            id=document_id,
+            blocks=blocks,
+            metadata={
+                "source": str(path),
+                "file_name": path.name,
+                "type": "yaml",
+            }
+        )
+
+    def _format_text(self, key: str, value: any) -> str:
+        """Format key-value pair as text"""
+        return f"## {key}\n{yaml.dump(value)}"
+    
 print(YAMLParser().parse(pathlib.Path("knowledge_base/configs/plans_matrix.yaml")))
