@@ -45,6 +45,7 @@ class YAMLParser(RAGParser):
 
         return RAGDocument(
             id=document_id,
+            path=path,
             blocks=blocks,
             metadata={
                 "source": str(path),
@@ -55,6 +56,23 @@ class YAMLParser(RAGParser):
 
     def _format_text(self, key: str, value: any) -> str:
         """Format key-value pair as text"""
-        return f"## {key}\n{yaml.dump(value)}"
+        if isinstance(value, dict):
+            result: str = f"## {key}\n"
+
+            for k, v in value.items():
+                result += f"### {k}\n"
+                result += self._format_text(k, v)
+
+            return result
+
+        elif isinstance(value, list):
+            result: str = f"## {key}\n"
+
+            for item in value:
+                result += self._format_text(key, item)
+
+            return result
+
+        return f"## {key}\n{value}\n\n"
     
 print(YAMLParser().parse(pathlib.Path("knowledge_base/configs/plans_matrix.yaml")))
