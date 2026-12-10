@@ -63,4 +63,6 @@ class RAGChunker:
 
         return chunks
 
-    
+    def chunk_documents(self, docs: List[RAGDocument]) -> List[RAGChunk]:
+        """Splitting many docs into chunks"""
+        return [chunk for doc in docs for chunk in self.chunk_document(doc)]
