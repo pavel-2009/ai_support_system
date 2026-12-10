@@ -40,14 +40,14 @@ async def main() -> None:
     )
 
     # Pick first chunk from up to 6 different files to keep API usage tiny
-    files = Parser().discover_files()[:10]
+    files = Parser().discover_files()[:30]
     chunker = RAGChunker()
     sample_chunks = []
     for file_path in files:
         doc_chunks = chunker.chunk_document(parse_file(file_path))
         if doc_chunks:
             sample_chunks.append(doc_chunks[0])
-        if len(sample_chunks) >= 6:
+        if len(sample_chunks) >= 30:
             break
 
     # Small batch_size=3 to exercise multi-batch splitting in embed_texts()
