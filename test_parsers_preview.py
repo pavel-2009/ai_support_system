@@ -22,7 +22,6 @@ def main() -> None:
         print("FIRST BLOCK:\n")
         if doc.blocks:
             first = doc.blocks[0]
-            print(f"--- Block 0 metadata: {first.metadata}")
             print(first.text)
         print()
 
