@@ -26,6 +26,7 @@ class RAGChunk(BaseModel):
     chunk_index: int = Field(..., description="Chunk index.")
     text: str = Field(..., description="Chunk text.")
     metadata: Dict[str, Any] = Field(..., description="Chunk metadata.")
+    embedding: List[float] = Field(..., description="Chunk embedding.")
 
 
 class RAGBlock(BaseModel):
