@@ -3,8 +3,6 @@
 from abc import ABC, abstractmethod
 from typing import List
 
-from rag.schemas import RAGDocument
-
 
 class BaseEmbedder(ABC):
     @property
@@ -12,7 +10,7 @@ class BaseEmbedder(ABC):
     def dimension(self) -> int: ...
 
     @abstractmethod
-    async def embed_documents(self, docs: List[RAGDocument]) -> List[RAGDocument]: ...
+    async def embed_texts(self, texts: List[str]) -> List[List[float]]: ...
 
     @abstractmethod
-    async def embed_query(self, text: str) -> list[float]: ...
+    async def embed_query(self, text: str) -> List[float]: ...

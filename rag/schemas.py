@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 
 
 class RAGFilesFound(BaseModel):
@@ -26,7 +26,6 @@ class RAGChunk(BaseModel):
     chunk_index: int = Field(..., description="Chunk index.")
     text: str = Field(..., description="Chunk text.")
     metadata: Dict[str, Any] = Field(..., description="Chunk metadata.")
-    embedding: Optional[List[float]] = Field(None, description="Chunk embedding.")
 
 
 class RAGBlock(BaseModel):
@@ -44,5 +43,4 @@ class RAGDocument(BaseModel):
     id: str = Field(..., description="Document ID.")
     path: Path = Field(..., description="Document path.")
     blocks: List[RAGBlock] = Field(..., description="List of blocks.")
-    chunks: List[RAGChunk] = Field(default_factory=list, description="List of chunks.")
     metadata: Dict[str, Any] = Field(..., description="Document metadata.")
