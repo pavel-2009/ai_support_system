@@ -1,10 +1,10 @@
 """Gemini embedder for RAG."""
 
+from typing import List
+
 from google import genai
 from google.genai import types
 from tenacity import retry, stop_after_attempt, wait_exponential
-
-from typing import List
 
 from rag.core.embedder.base import BaseEmbedder
 
@@ -14,12 +14,17 @@ class GeminiEmbedder(BaseEmbedder):
 
     def __init__(
         self,
-        api_key: str,
-        model_name: str = 'gemini-embedding-001',
+        project_id: str = "project-25da66b7-efb0-4357-a5e",
+        location: str = "global",
+        model_name: str = "gemini-embedding-2",
         dim: int = 768,
         batch_size: int = 50,
     ) -> None:
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(
+            vertexai=True,
+            project=project_id,
+            location=location,
+        )
         self.model_name = model_name
         self._dim = dim
         self.batch_size = batch_size
@@ -38,7 +43,6 @@ class GeminiEmbedder(BaseEmbedder):
                 output_dimensionality=self._dim,
             ),
         )
-
         return [item.values for item in response.embeddings]
 
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
@@ -49,10 +53,10 @@ class GeminiEmbedder(BaseEmbedder):
         vectors: List[List[float]] = []
         for i in range(0, len(texts), self.batch_size):
             batch = texts[i : i + self.batch_size]
-            vectors.extend(await self._embed_batch(batch, 'RETRIEVAL_DOCUMENT'))
+            vectors.extend(await self._embed_batch(batch, "RETRIEVAL_DOCUMENT"))
 
         return vectors
 
     async def embed_query(self, text: str) -> List[float]:
         """Generate query embedding for a single search string."""
-        return (await self._embed_batch([text], 'RETRIEVAL_QUERY'))[0]
+        return (await self._embed_batch([text], "RETRIEVAL_QUERY"))[0]
