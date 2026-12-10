@@ -4,6 +4,8 @@ from google import genai
 from google.genai import types
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from typing import List
+
 from rag.core.embedder.base import BaseEmbedder
 
 
@@ -24,3 +26,22 @@ class GeminiEmbedder(BaseEmbedder):
         self.model_name = model_name
         self._dim = dim
         self.batch_size = batch_size
+
+
+    @property
+    def dimension(self) -> int:
+        return self._dim
+
+
+    @retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=1, max=10), reraise=True)
+    async def _embed_batch(self, texts: List[str], task_type: str) -> List[List[float]]:
+        response = await self.client.aio.models.embed_content(
+            model=self.model_name,
+            contents=texts,
+            config=types.EmbedContentConfig(
+                task_type=task_type,
+                output_dimensionality=self._dim
+            )
+        )
+
+        return [item.value for item in response.embeddings]
