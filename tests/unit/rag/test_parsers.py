@@ -190,7 +190,7 @@ def test_jsonl_parser_one_block_per_line(tmp_path: Path) -> None:
     assert doc.blocks[0].text == "[FAQ-1]\nid: FAQ-1\ntitle: First\nplans: Starter, Scale"
 
     assert doc.blocks[1].metadata["section"] == "FAQ-2"
-    assert doc.blocks[1].metadata["line_number"] == 3
+    assert doc.blocks[1].metadata["line_number"] == 2
     assert doc.blocks[1].text == "[FAQ-2]\nid: FAQ-2\ntitle: Second\nnested:\n  k: v"
 
 
