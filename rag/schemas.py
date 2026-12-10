@@ -17,6 +17,17 @@ class RAGFilesFound(BaseModel):
     csv: List[Path] = Field(..., description="List of CSV files found.")
 
 
+class RAGChunk(BaseModel):
+    """RAG chunk."""
+
+    id: str = Field(..., description="Chunk ID.")
+    block_id: str = Field(..., description="Block ID.")
+    document_id: str = Field(..., description="Document ID.")
+    chunk_index: int = Field(..., description="Chunk index.")
+    text: str = Field(..., description="Chunk text.")
+    metadata: Dict[str, Any] = Field(..., description="Chunk metadata.")
+
+
 class RAGBlock(BaseModel):
     """RAG block."""
 
