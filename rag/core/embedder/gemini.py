@@ -7,6 +7,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from typing import List
 
 from rag.core.embedder.base import BaseEmbedder
+from rag.schemas import RAGDocument
 
 
 class GeminiEmbedder(BaseEmbedder):
@@ -47,14 +48,26 @@ class GeminiEmbedder(BaseEmbedder):
         return [item.values for item in response.embeddings]
 
 
-    async def embed_documents(self, texts: List[str]) -> List[List[float]]:
-        embeddings: List[List[float]] = []
+    async def embed_documents(self, docs: List[RAGDocument]) -> List[RAGDocument]:
+        """Return copies of documents with embeddings set on every chunk."""
+        chunks = [chunk for doc in docs for chunk in doc.chunks]
+        vectors: List[List[float]] = []
 
-        for i in range(0, len(texts), self.batch_size):
-            batch = texts[i:i + self.batch_size]
-            embeddings.extend(await self._embed_batch(batch, 'RETRIEVAL_DOCUMENT'))
+        for i in range(0, len(chunks), self.batch_size):
+            batch = [chunk.text for chunk in chunks[i:i + self.batch_size]]
+            vectors.extend(await self._embed_batch(batch, 'RETRIEVAL_DOCUMENT'))
 
-        return embeddings
+        vectors_iter = iter(vectors)
+        result: List[RAGDocument] = []
+
+        for doc in docs:
+            new_chunks = [
+                chunk.model_copy(update={'embedding': next(vectors_iter)})
+                for chunk in doc.chunks
+            ]
+            result.append(doc.model_copy(update={'chunks': new_chunks}))
+
+        return result
 
 
     async def embed_query(self, text: str) -> List[float]:
