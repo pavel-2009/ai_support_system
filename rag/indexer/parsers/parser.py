@@ -3,6 +3,7 @@
 import pathlib
 from typing import Iterable, List
 
+from app.app.core.config import settings
 from rag.exceptions import RAGParseError
 from rag.indexer.parsers.base import RAGParser
 from rag.indexer.parsers.csv import CSVParser
@@ -41,19 +42,8 @@ def parse_file(path: pathlib.Path | str) -> RAGDocument:
     return parser.parse(file_path)
 
 
-def parse_files(files: RAGFilesFound | Iterable[pathlib.Path | str]) -> List[RAGDocument]:
-    """Parse a RAGFilesFound bundle or an iterable of file paths."""
-    if isinstance(files, RAGFilesFound):
-        paths: List[pathlib.Path | str] = [
-            *files.toml,
-            *files.yaml,
-            *files.md,
-            *files.html,
-            *files.json,
-            *files.txt,
-            *files.csv,
-        ]
-    else:
-        paths = list(files)
+class Parser:
+    """RAG parser"""
 
-    return [parse_file(path) for path in paths]
+    def __init__(self, path: pathlib.Path | str = settings.RAG_DATA_PATH):
+        self.path = pathlib.Path(path)
