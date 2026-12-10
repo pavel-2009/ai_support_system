@@ -18,7 +18,8 @@ def main() -> None:
         doc = parse_file(file_path)
         print("=" * 80)
         print(f"FILE: {file_path} | TYPE: {doc.metadata.get('type')} | BLOCKS: {len(doc.blocks)}")
-        print(f"DOC METADATA: {doc.metadata}")
+        print(f"DOC METADATA: {doc.metadata}\n")
+        print("FIRST BLOCK:\n")
         if doc.blocks:
             first = doc.blocks[0]
             print(f"--- Block 0 metadata: {first.metadata}")
