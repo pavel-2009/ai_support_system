@@ -1,7 +1,5 @@
 """Mini script to preview chunker output"""
 
-import os
-
 from rag.indexer.parsers import Parser, parse_file
 from rag.indexer.chunking.chunker import RAGChunker
 
