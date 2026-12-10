@@ -1,7 +1,7 @@
 """Parsing entrypoint for RAG."""
 
 import pathlib
-from typing import Iterable, List
+from typing import List
 
 from app.app.core.config import settings
 from rag.exceptions import RAGParseError
@@ -14,7 +14,7 @@ from rag.indexer.parsers.md import MDParser
 from rag.indexer.parsers.toml import TOMLParser
 from rag.indexer.parsers.txt import TXTParser
 from rag.indexer.parsers.yaml import YAMLParser
-from rag.schemas import RAGDocument, RAGFilesFound
+from rag.schemas import RAGDocument
 
 _YAML_PARSER = YAMLParser()
 _HTML_PARSER = HTMLParser()
@@ -43,7 +43,27 @@ def parse_file(path: pathlib.Path | str) -> RAGDocument:
 
 
 class Parser:
-    """RAG parser"""
+    """RAG directory parser."""
 
     def __init__(self, path: pathlib.Path | str = settings.RAG_DATA_PATH):
         self.path = pathlib.Path(path)
+
+    def discover_files(self) -> List[pathlib.Path]:
+        """Collect supported files in self.path, skipping evaluation directories."""
+        if not self.path.exists():
+            raise RAGParseError(f"Directory not found: {self.path}")
+        if not self.path.is_dir():
+            raise RAGParseError(f"Path is not a directory: {self.path}")
+
+        files = [
+            file_path
+            for file_path in self.path.rglob("*")
+            if file_path.is_file()
+            and file_path.suffix.lower() in PARSERS
+            and not any(part.startswith(("_eval", "eval_")) for part in file_path.relative_to(self.path).parts)
+        ]
+        return sorted(files)
+
+    def parse(self) -> List[RAGDocument]:
+        """Parse all supported files in self.path into RAGDocument objects."""
+        return [parse_file(file_path) for file_path in self.discover_files()]
