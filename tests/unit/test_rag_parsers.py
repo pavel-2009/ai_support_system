@@ -9,13 +9,12 @@ from rag.indexer.parsers import (
     JSONLParser,
     JSONParser,
     MDParser,
+    Parser,
     TOMLParser,
     TXTParser,
     YAMLParser,
     parse_file,
-    parse_files,
 )
-from rag.schemas import RAGFilesFound
 
 
 def test_md_parser_splits_sections_and_ignores_code_fence_headings(tmp_path: Path):
@@ -225,28 +224,29 @@ def test_parsers_raise_on_missing_file(parser_cls, tmp_path: Path):
         parser_cls().parse(tmp_path / "missing.file")
 
 
-def test_parse_file_and_parse_files_dispatch_by_extension(tmp_path: Path):
+def test_parser_discovers_and_parses_directory_excluding_eval(tmp_path: Path):
     md_file = tmp_path / "note.md"
     md_file.write_text("# Title\n\nBody.", encoding="utf-8")
 
-    yml_file = tmp_path / "cfg.yml"
+    yml_file = tmp_path / "nested" / "cfg.yml"
+    yml_file.parent.mkdir()
     yml_file.write_text("key: value\n", encoding="utf-8")
 
-    jsonl_file = tmp_path / "items.jsonl"
-    jsonl_file.write_text('{"id": "1", "val": "ok"}\n', encoding="utf-8")
+    eval_file = tmp_path / "_eval" / "ignored.jsonl"
+    eval_file.parent.mkdir()
+    eval_file.write_text('{"id": "1", "val": "ok"}\n', encoding="utf-8")
 
-    found = RAGFilesFound(
-        toml=[],
-        yaml=[yml_file],
-        md=[md_file],
-        html=[],
-        json=[jsonl_file],
-        txt=[],
-        csv=[],
-    )
+    unknown_file = tmp_path / "ignored.bin"
+    unknown_file.write_text("binary", encoding="utf-8")
 
-    docs = parse_files(found)
-    assert [doc.metadata["type"] for doc in docs] == ["yaml", "md", "jsonl"]
+    docs = Parser(tmp_path).parse()
+    assert sorted(doc.metadata["type"] for doc in docs) == ["md", "yaml"]
 
     with pytest.raises(RAGParseError):
-        parse_file(tmp_path / "unknown.bin")
+        parse_file(unknown_file)
+
+    with pytest.raises(RAGParseError):
+        Parser(tmp_path / "nonexistent").parse()
+
+    with pytest.raises(RAGParseError):
+        Parser(md_file).parse()
