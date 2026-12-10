@@ -7,6 +7,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from typing import List
 
 from rag.core.embedder.base import BaseEmbedder
+from rag.schemas import RAGDocument, RAGChunk
 
 
 class GeminiEmbedder(BaseEmbedder):
@@ -45,3 +46,6 @@ class GeminiEmbedder(BaseEmbedder):
         )
 
         return [item.value for item in response.embeddings]
+
+
+    async def embed_documents(self, docs: List[RAGDocument]) -> 
