@@ -4,7 +4,10 @@ import os
 import pathlib
 import tomllib
 
-from app.app.core.config import settings
+try:
+    from app.core.config import settings
+except ModuleNotFoundError:
+    from app.app.core.config import settings
 from rag.schemas import RAGFilesFound
 
 

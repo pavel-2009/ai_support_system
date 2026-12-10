@@ -3,7 +3,10 @@
 import pathlib
 from typing import List
 
-from app.app.core.config import settings
+try:
+    from app.core.config import settings
+except ModuleNotFoundError:
+    from app.app.core.config import settings
 from rag.exceptions import RAGParseError
 from rag.indexer.parsers.base import RAGParser
 from rag.indexer.parsers.csv import CSVParser
