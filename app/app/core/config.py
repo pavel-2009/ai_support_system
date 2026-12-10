@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     OPENAPI_URL: str = "/openapi.json"
     API_PREFIX: str = "/api"
     RAG_DATA_PATH: pathlib.Path = pathlib.Path("knowledge_base")
+    GEMINI_API_KEY: str = ""
 
     # === Logging ===
     LOG_DIR: str = "logs"
