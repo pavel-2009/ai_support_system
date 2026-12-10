@@ -40,18 +40,18 @@ async def main() -> None:
     )
 
     # Pick first chunk from up to 6 different files to keep API usage tiny
-    files = Parser().discover_files()[:30]
+    files = Parser().discover_files()[:10]
     chunker = RAGChunker()
     sample_chunks = []
     for file_path in files:
         doc_chunks = chunker.chunk_document(parse_file(file_path))
         if doc_chunks:
             sample_chunks.append(doc_chunks[0])
-        if len(sample_chunks) >= 30:
+        if len(sample_chunks) >= 6:
             break
 
     # Small batch_size=3 to exercise multi-batch splitting in embed_texts()
-    embedder = GeminiEmbedder(dim=768, batch_size=10)
+    embedder = GeminiEmbedder(dim=768, batch_size=30)
     print(f"Model: {embedder.model_name} | Expected dim: {embedder.dimension}")
     print(f"Embedding {len(sample_chunks)} sample chunks (batch_size={embedder.batch_size})...\n")
 
