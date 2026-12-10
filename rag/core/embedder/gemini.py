@@ -7,7 +7,6 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from typing import List
 
 from rag.core.embedder.base import BaseEmbedder
-from rag.schemas import RAGDocument, RAGChunk
 
 
 class GeminiEmbedder(BaseEmbedder):
@@ -45,7 +44,18 @@ class GeminiEmbedder(BaseEmbedder):
             )
         )
 
-        return [item.value for item in response.embeddings]
+        return [item.values for item in response.embeddings]
 
 
-    async def embed_documents(self, docs: List[RAGDocument]) -> 
+    async def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        embeddings: List[List[float]] = []
+
+        for i in range(0, len(texts), self.batch_size):
+            batch = texts[i:i + self.batch_size]
+            embeddings.extend(await self._embed_batch(batch, 'RETRIEVAL_DOCUMENT'))
+
+        return embeddings
+
+
+    async def embed_query(self, text: str) -> List[float]:
+        return (await self._embed_batch([text], 'RETRIEVAL_QUERY'))[0]
