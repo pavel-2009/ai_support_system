@@ -33,3 +33,22 @@ class RAGDocument(Base):
         UniqueConstraint("source_path", name="rag_documents_source_path_uq"),
         UniqueConstraint("checksum", name="rag_documents_checksum_uq"),
     )
+
+
+class RAGChunk(Base):
+    __tablename__ = "rag_chunks"
+    __table_args__ = (UniqueConstraint("document_id", "chunk_index", name="uq_rag_chunks_doc_idx"),)
+
+    id: Mapped[str] = mapped_column(String(192), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        String(128),
+        ForeignKey("rag_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    embedding: Mapped[list[float]] = mapped_column(Vector(768), nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+
+    document: Mapped["RAGDocument"] = relationship(back_populates="chunks")
