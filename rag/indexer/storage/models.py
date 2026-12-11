@@ -8,14 +8,17 @@ from pgvector.sqlalchemy import Vector
 
 from typing import List
 
-from app.app.db import Base
+try:
+    from app.db import Base
+except ModuleNotFoundError:
+    from app.app.db import Base
 
 
 class RAGDocument(Base):
     __tablename__ = "rag_documents"
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    source_path: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    source_path: Mapped[str] = mapped_column(Text, nullable=False)
     checksum: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
     embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)

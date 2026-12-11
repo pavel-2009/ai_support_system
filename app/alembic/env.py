@@ -1,15 +1,23 @@
 from logging.config import fileConfig
 import asyncio
+from pathlib import Path
+import sys
 
 from alembic import context
+from alembic.operations import ops
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if (PROJECT_ROOT / "rag").is_dir() and str(PROJECT_ROOT) not in sys.path:
+    sys.path.append(str(PROJECT_ROOT))
 
 from app.core.config import settings
 from app.db import Base
 from app.models.user import User, UserRole  # noqa: F401
 from app.models.message import Message  # noqa: F401
-from app.models.conversation import (
+from app.models.conversation import (  # noqa: F401
     AuditLog,
     Channel,
     Conversation,
@@ -17,6 +25,7 @@ from app.models.conversation import (
     Priority,
     Status,
 )
+from rag.indexer.storage.models import RAGChunk, RAGDocument  # noqa: F401
 
 config = context.config
 
@@ -26,6 +35,41 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def render_item(type_, obj, autogen_context):
+    """Add pgvector import when Vector columns are rendered."""
+    if type_ == "type" and isinstance(obj, Vector):
+        autogen_context.imports.add("import pgvector.sqlalchemy")
+    return False
+
+
+def _ops_contain_vector(op_list) -> bool:
+    """Check recursively whether migration operations use a pgvector Vector column."""
+    for operation in op_list:
+        if isinstance(operation, ops.CreateTableOp):
+            for col in operation.columns:
+                if hasattr(col, "type") and isinstance(col.type, Vector):
+                    return True
+        elif isinstance(operation, ops.AddColumnOp):
+            col = operation.column
+            if hasattr(col, "type") and isinstance(col.type, Vector):
+                return True
+        elif hasattr(operation, "ops") and _ops_contain_vector(operation.ops):
+            return True
+    return False
+
+
+def process_revision_directives(context, revision, directives):
+    """Ensure pgvector extension is enabled before creating Vector columns."""
+    if not getattr(context.config.cmd_opts, "autogenerate", False) or not directives:
+        return
+    script = directives[0]
+    if script.upgrade_ops and _ops_contain_vector(script.upgrade_ops.ops):
+        script.upgrade_ops.ops.insert(
+            0,
+            ops.ExecuteSQLOp("CREATE EXTENSION IF NOT EXISTS vector"),
+        )
+
+
 def run_migrations_offline() -> None:
     """Run migrations in offline mode."""
     context.configure(
@@ -33,6 +77,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        render_item=render_item,
+        process_revision_directives=process_revision_directives,
     )
 
     with context.begin_transaction():
@@ -47,6 +93,8 @@ def do_run_migrations(connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         render_as_batch=render_as_batch,
+        render_item=render_item,
+        process_revision_directives=process_revision_directives,
     )
 
     with context.begin_transaction():

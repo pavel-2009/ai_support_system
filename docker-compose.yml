@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: "postgres:13-alpine"
+    image: "pgvector/pgvector:pg13"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
@@ -62,8 +62,9 @@ services:
     command: alembic upgrade head
     volumes:
       - ./app:/app
+      - ./rag:/opt/rag/rag
     environment:
-      - PYTHONPATH=/app
+      - PYTHONPATH=/app:/opt/rag
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/mydatabase
     depends_on:
       postgres:
@@ -75,9 +76,10 @@ services:
       - "8001:8001"
     volumes:
       - ./app:/app
+      - ./rag:/opt/rag/rag
       - ./logs/web:/app/logs
     environment:
-      - PYTHONPATH=/app
+      - PYTHONPATH=/app:/opt/rag
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/mydatabase
       - LLM_BASE_URL=${LLM_BASE_URL:-http://ollama:11434/v1}
       - LLM_API_KEY=${LLM_API_KEY:-ollama}
@@ -101,9 +103,10 @@ services:
     command: ["/bin/sh", "-c", "mkdir -p /tmp/prometheus-multiproc && rm -f /tmp/prometheus-multiproc/* && exec celery -A app.celery.celery_app:celery_app worker --loglevel=info --concurrency=${CELERY_CONCURRENCY:-4}"]
     volumes:
       - ./app:/app
+      - ./rag:/opt/rag/rag
       - ./logs/celery:/app/logs
     environment:
-      - PYTHONPATH=/app
+      - PYTHONPATH=/app:/opt/rag
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus-multiproc
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/mydatabase
       - LLM_BASE_URL=${LLM_BASE_URL:-http://ollama:11434/v1}

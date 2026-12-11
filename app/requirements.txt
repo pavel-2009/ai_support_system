@@ -1,4 +1,4 @@
-﻿# === Logging ===
+# === Logging ===
 structlog==25.5.0
 
 # === FASTAPI ===
@@ -22,6 +22,7 @@ alembic==1.18.4
 # === Databases ===
 aiosqlite==0.22.1
 asyncpg==0.31.0
+pgvector==0.5.1
 
 # === JWT ===
 pyjwt==2.12.1
