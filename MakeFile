@@ -11,3 +11,10 @@ m=auto_commits
 commit:
 		git add .
 		git commit -m "$(m)"
+
+migrate:
+		docker compose build migrate
+		docker compose up -d postgres
+		docker compose run --rm migrate alembic upgrade head
+		docker compose run --rm migrate alembic revision --autogenerate -m "add_rag_tables"
+		docker compose run --rm migrate alembic upgrade head
