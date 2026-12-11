@@ -28,3 +28,8 @@ class RAGDocument(Base):
         cascade="all, delete-orphan",
         passive_deletes=True
     )
+
+    __table_args__ = (
+        UniqueConstraint("source_path", name="rag_documents_source_path_uq"),
+        UniqueConstraint("checksum", name="rag_documents_checksum_uq"),
+    )
