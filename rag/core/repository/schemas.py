@@ -13,9 +13,6 @@ try:
 except ModuleNotFoundError:
     from app.app.db import Base
 
-JSONBCompat = JSON().with_variant(JSONB(), "postgresql")
-VectorCompat = Vector(768).with_variant(JSON(), "sqlite")
-
 
 class RAGDocument(Base):
     __tablename__ = "rag_documents"
@@ -26,7 +23,7 @@ class RAGDocument(Base):
     embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
     embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
-    metadata_json: Mapped[dict] = mapped_column(JSONBCompat, default=dict, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     chunks: Mapped[List["RAGChunk"]] = relationship(
@@ -54,7 +51,7 @@ class RAGChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    embedding: Mapped[list[float]] = mapped_column(VectorCompat, nullable=False)
-    metadata_json: Mapped[dict] = mapped_column(JSONBCompat, default=dict, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
 
     document: Mapped["RAGDocument"] = relationship(back_populates="chunks")
