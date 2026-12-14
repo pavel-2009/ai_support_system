@@ -35,20 +35,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def _is_vector_type(col_type) -> bool:
-    """Return True if column type (or its dialect variant) is a pgvector Vector."""
-    if isinstance(col_type, Vector):
-        return True
-    mapping = getattr(col_type, "_variant_mapping", None)
-    if mapping:
-        return any(isinstance(v, Vector) for v in mapping.values())
-    impl = getattr(col_type, "impl", None)
-    return isinstance(impl, Vector)
-
-
 def render_item(type_, obj, autogen_context):
     """Add pgvector import when Vector columns are rendered."""
-    if type_ == "type" and _is_vector_type(obj):
+    if type_ == "type" and isinstance(obj, Vector):
         autogen_context.imports.add("import pgvector.sqlalchemy")
     return False
 
@@ -58,11 +47,11 @@ def _ops_contain_vector(op_list) -> bool:
     for operation in op_list:
         if isinstance(operation, ops.CreateTableOp):
             for col in operation.columns:
-                if hasattr(col, "type") and _is_vector_type(col.type):
+                if hasattr(col, "type") and isinstance(col.type, Vector):
                     return True
         elif isinstance(operation, ops.AddColumnOp):
             col = operation.column
-            if hasattr(col, "type") and _is_vector_type(col.type):
+            if hasattr(col, "type") and isinstance(col.type, Vector):
                 return True
         elif hasattr(operation, "ops") and _ops_contain_vector(operation.ops):
             return True
