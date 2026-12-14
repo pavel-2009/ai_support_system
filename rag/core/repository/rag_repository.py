@@ -6,7 +6,8 @@ from typing import Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -52,6 +53,11 @@ class RAGRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    def _dialect_insert(self, model):
+        if self.session.get_bind().dialect.name == "sqlite":
+            return sqlite_insert(model)
+        return pg_insert(model)
+
     async def get_document_by_path(self, path: pathlib.Path | str) -> Optional[RAGDocument]:
         """Return persisted RAGDocument by source path, or None if not indexed."""
         normalized_path = _normalize_source_path(path)
@@ -73,7 +79,7 @@ class RAGRepository:
         candidate_id = document.id or _deterministic_document_id(source_path)
         metadata_payload = dict(document.metadata)
 
-        insert_stmt = insert(RAGDocument).values(
+        insert_stmt = self._dialect_insert(RAGDocument).values(
             id=candidate_id,
             source_path=source_path,
             checksum=resolved_checksum,
@@ -145,7 +151,7 @@ class RAGRepository:
         inserted_count = 0
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
-            await self.session.execute(insert(RAGChunk).values(batch))
+            await self.session.execute(self._dialect_insert(RAGChunk).values(batch))
             inserted_count += len(batch)
 
         await self.session.flush()
