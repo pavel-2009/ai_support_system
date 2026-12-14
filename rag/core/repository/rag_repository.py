@@ -5,9 +5,7 @@ import pathlib
 from typing import Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy import delete, func, select, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -158,7 +156,9 @@ class RAGRepository:
         inserted_count = 0
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
-            await self.session.execute(self._dialect_insert(RAGChunk), batch)
+            await self.session.execute(
+                insert(RAGChunk).values(batch)
+            )
             inserted_count += len(batch)
 
         await self.session.flush()
