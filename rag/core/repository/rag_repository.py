@@ -114,12 +114,8 @@ class RAGRepository:
         *,
         batch_size: int = settings.RAG_BATCH_SIZE,
     ) -> Tuple[int, int]:
-        """Atomically replace all chunks of a document with the new embedded chunks.
-
-        Deletes existing chunks for `document_id`, inserts the new chunks in batches
-        with sequential document-level `chunk_index` (`0..N-1`), and returns
-        `(deleted_count, inserted_count)`.
-        """
+        """Atomically replace all chunks of a document with the new embedded chunks"""
+        
         if batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
 
