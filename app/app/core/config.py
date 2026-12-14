@@ -51,6 +51,8 @@ class Settings(BaseSettings):
 
     # === RAG ===
     RAG_BATCH_SIZE: int = 50
+    RAG_EMBEDDING_MODEL: str = ""
+    RAG_EMBEDDING_DIM: int = 384
 
     # === AI ===
     LLM_BASE_URL: str = "http://localhost:11434/v1"
