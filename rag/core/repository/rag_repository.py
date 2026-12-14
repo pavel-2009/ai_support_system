@@ -5,7 +5,8 @@ import pathlib
 from typing import Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import delete, func, select, insert
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 try:
@@ -46,14 +47,13 @@ def _deterministic_chunk_id(document_id: str, doc_chunk_index: int) -> str:
 
 
 class RAGRepository:
-    """Repository for persisting RAG document metadata and embedded chunks"""
+    """Repository for persisting RAG document metadata and embedded chunks."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     async def get_document_by_path(self, path: pathlib.Path | str) -> Optional[RAGDocument]:
         """Return persisted RAGDocument by source path, or None if not indexed."""
-
         normalized_path = _normalize_source_path(path)
         result = await self.session.execute(
             select(RAGDocument).where(RAGDocument.source_path == normalized_path)
@@ -65,10 +65,9 @@ class RAGRepository:
         document: IndexerRAGDocument,
         embedding_model: str = settings.RAG_EMBEDDING_MODEL,
         embedding_dim: int = settings.RAG_EMBEDDING_DIM,
-        checksum: Optional[str] = None
+        checksum: Optional[str] = None,
     ) -> RAGDocument:
-        """Insert or update RAGDocument metadata by source_path without touching chunks"""
-
+        """Insert or update RAGDocument metadata by source_path without touching chunks."""
         source_path = _normalize_source_path(document.path)
         resolved_checksum = checksum or _compute_document_checksum(document)
         candidate_id = document.id or _deterministic_document_id(source_path)
@@ -109,8 +108,7 @@ class RAGRepository:
         chunks: Sequence[EmbeddedRAGChunk],
         batch_size: int = settings.RAG_BATCH_SIZE,
     ) -> Tuple[int, int]:
-        """Atomically replace all chunks of a document with the new embedded chunks"""
-
+        """Atomically replace all chunks of a document with the new embedded chunks."""
         if batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
 
@@ -147,9 +145,7 @@ class RAGRepository:
         inserted_count = 0
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
-            await self.session.execute(
-                insert(RAGChunk).values(batch)
-            )
+            await self.session.execute(insert(RAGChunk).values(batch))
             inserted_count += len(batch)
 
         await self.session.flush()

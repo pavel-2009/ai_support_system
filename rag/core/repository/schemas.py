@@ -1,17 +1,21 @@
 """PGVector models for RAG documents"""
 
 from datetime import datetime
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
+from typing import List
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from pgvector.sqlalchemy import Vector
-
-from typing import List
 
 try:
     from app.db import Base
 except ModuleNotFoundError:
     from app.app.db import Base
+try:
+    from app.core.config import settings
+except ModuleNotFoundError:
+    from app.app.core.config import settings
 
 
 class RAGDocument(Base):
@@ -28,7 +32,7 @@ class RAGDocument(Base):
     chunks: Mapped[List["RAGChunk"]] = relationship(
         back_populates="document",
         cascade="all, delete-orphan",
-        passive_deletes=True
+        passive_deletes=True,
     )
 
     __table_args__ = (
@@ -50,7 +54,7 @@ class RAGChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    embedding: Mapped[list[float]] = mapped_column(Vector, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(settings.RAG_EMBEDDING_DIM), nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
 
     document: Mapped["RAGDocument"] = relationship(back_populates="chunks")

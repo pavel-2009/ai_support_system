@@ -6,6 +6,11 @@ from google import genai
 from google.genai import types
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+try:
+    from app.core.config import settings
+except ModuleNotFoundError:
+    from app.app.core.config import settings
+
 from rag.core.embedder.base import BaseEmbedder
 
 
@@ -16,9 +21,9 @@ class GeminiEmbedder(BaseEmbedder):
         self,
         project_id: str = "project-25da66b7-efb0-4357-a5e",
         location: str = "global",
-        model_name: str = "gemini-embedding-2",
-        dim: int = 768,
-        batch_size: int = 50,
+        model_name: str = settings.RAG_EMBEDDING_MODEL,
+        dim: int = settings.RAG_EMBEDDING_DIM,
+        batch_size: int = settings.RAG_BATCH_SIZE,
     ) -> None:
         self.client = genai.Client(
             vertexai=True,
