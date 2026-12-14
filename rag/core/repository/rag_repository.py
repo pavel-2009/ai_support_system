@@ -53,14 +53,9 @@ class RAGRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    def _dialect_insert(self, model):
-        dialect_name = self.session.get_bind().dialect.name
-        if dialect_name == "sqlite":
-            return sqlite_insert(model)
-        return pg_insert(model)
-
     async def get_document_by_path(self, path: pathlib.Path | str) -> Optional[RAGDocument]:
         """Return persisted RAGDocument by source path, or None if not indexed."""
+
         normalized_path = _normalize_source_path(path)
         result = await self.session.execute(
             select(RAGDocument).where(RAGDocument.source_path == normalized_path)
@@ -76,11 +71,8 @@ class RAGRepository:
         checksum: Optional[str] = None,
         status: str = "pending",
     ) -> RAGDocument:
-        """Insert or update RAGDocument metadata by source_path without touching chunks.
+        """Insert or update RAGDocument metadata by source_path without touching chunks"""
 
-        Preserves the existing document ID on conflict so foreign keys on `rag_chunks`
-        stay valid across re-indexing runs.
-        """
         source_path = _normalize_source_path(document.path)
         resolved_checksum = checksum or _compute_document_checksum(document)
         candidate_id = document.id or _deterministic_document_id(source_path)
