@@ -63,11 +63,9 @@ class RAGRepository:
     async def upsert_document(
         self,
         document: IndexerRAGDocument,
-        *,
-        embedding_model: str,
-        embedding_dim: int = 768,
-        checksum: Optional[str] = None,
-        status: str = "pending",
+        embedding_model: str = settings.RAG_EMBEDDING_MODEL,
+        embedding_dim: int = settings.RAG_EMBEDDING_DIM,
+        checksum: Optional[str] = None
     ) -> RAGDocument:
         """Insert or update RAGDocument metadata by source_path without touching chunks"""
 
@@ -76,13 +74,12 @@ class RAGRepository:
         candidate_id = document.id or _deterministic_document_id(source_path)
         metadata_payload = dict(document.metadata)
 
-        insert_stmt = self._dialect_insert(RAGDocument).values(
+        insert_stmt = insert(RAGDocument).values(
             id=candidate_id,
             source_path=source_path,
             checksum=resolved_checksum,
             embedding_model=embedding_model,
             embedding_dim=embedding_dim,
-            status=status,
             metadata_json=metadata_payload,
         )
 
@@ -93,7 +90,6 @@ class RAGRepository:
                     "checksum": insert_stmt.excluded.checksum,
                     "embedding_model": insert_stmt.excluded.embedding_model,
                     "embedding_dim": insert_stmt.excluded.embedding_dim,
-                    "status": insert_stmt.excluded.status,
                     "metadata_json": insert_stmt.excluded.metadata_json,
                     "updated_at": func.now(),
                 },
@@ -111,11 +107,10 @@ class RAGRepository:
         self,
         document_id: str,
         chunks: Sequence[EmbeddedRAGChunk],
-        *,
         batch_size: int = settings.RAG_BATCH_SIZE,
     ) -> Tuple[int, int]:
         """Atomically replace all chunks of a document with the new embedded chunks"""
-        
+
         if batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
 
