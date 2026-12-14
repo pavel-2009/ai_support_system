@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     REFRESH_FAMILY_PREFIX: str = "refresh_family:"
     USER_FAMILIES_PREFIX: str = "user_families:"
 
+    # === RAG ===
+    RAG_BATCH_SIZE: int = 50
+
     # === AI ===
     LLM_BASE_URL: str = "http://localhost:11434/v1"
     LLM_API_KEY: str = "ollama"
