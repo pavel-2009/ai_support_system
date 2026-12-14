@@ -1,12 +1,11 @@
 import hashlib
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from rag.core.repository import RAGDocument, RAGRepository
+from rag.core.repository import RAGChunk, RAGRepository
 from rag.schemas import (
     EmbeddedRAGChunk,
     RAGBlock,
@@ -53,105 +52,125 @@ def _sample_embedded_chunks(doc_id: str, texts: list[str], dim: int = 768) -> li
     return items
 
 
-def _mock_session() -> AsyncMock:
-    session = AsyncMock()
-    session.flush = AsyncMock()
-    return session
-
-
-async def test_get_document_by_path_queries_normalized_posix_path() -> None:
-    session = _mock_session()
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none.return_value = None
-    session.execute.return_value = mock_result
-
-    repo = RAGRepository(session)
-    found = await repo.get_document_by_path(Path("knowledge_base") / "guides" / "auth.md")
-
+async def test_get_document_by_path_returns_none_when_missing(async_session: AsyncSession) -> None:
+    repo = RAGRepository(async_session)
+    found = await repo.get_document_by_path(Path("knowledge_base/missing.md"))
     assert found is None
-    stmt = session.execute.await_args.args[0]
-    compiled = stmt.compile(dialect=postgresql.dialect())
-    assert "WHERE rag_documents.source_path =" in str(compiled)
-    assert "knowledge_base/guides/auth.md" in compiled.params.values()
 
 
-async def test_upsert_document_uses_config_defaults_and_pg_on_conflict(tmp_path: Path) -> None:
+async def test_upsert_document_inserts_and_updates_preserving_id(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
     file_path = tmp_path / "guide.md"
     file_path.write_text("# v1\nInitial content", encoding="utf-8")
-    expected_checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
+    expected_v1_checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
 
-    persisted_stub = RAGDocument(
-        id="uuid-v1",
-        source_path=file_path.as_posix(),
-        checksum=expected_checksum,
-        embedding_model="gemini-embedding-2",
-        embedding_dim=768,
-        metadata_json={"version": 1},
+    doc_v1 = _sample_indexer_doc(doc_id="uuid-v1", path=file_path, extra_meta={"version": 1})
+    saved_v1 = await repo.upsert_document(doc_v1)
+
+    assert saved_v1.id == "uuid-v1"
+    assert saved_v1.source_path == file_path.as_posix()
+    assert saved_v1.checksum == expected_v1_checksum
+    assert saved_v1.embedding_model == "gemini-embedding-2"
+    assert saved_v1.embedding_dim == 768
+    assert saved_v1.metadata_json["version"] == 1
+
+    # Re-parsing the modified file yields a brand-new random UUID in the parser,
+    # yet upsert_document must preserve the existing primary key on source_path conflict.
+    file_path.write_text("# v2\nUpdated content", encoding="utf-8")
+    expected_v2_checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
+    doc_v2 = _sample_indexer_doc(doc_id="uuid-v2-new", path=file_path, extra_meta={"version": 2})
+
+    saved_v2 = await repo.upsert_document(doc_v2)
+
+    assert saved_v2.id == "uuid-v1"
+    assert saved_v2.checksum == expected_v2_checksum
+    assert saved_v2.embedding_model == "gemini-embedding-2"
+    assert saved_v2.embedding_dim == 768
+    assert saved_v2.metadata_json["version"] == 2
+
+    fetched = await repo.get_document_by_path(file_path)
+    assert fetched is not None
+    assert fetched.id == "uuid-v1"
+    assert fetched.checksum == expected_v2_checksum
+
+
+async def test_replace_chunks_batches_and_replaces_existing_chunks(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
+    doc_path = tmp_path / "chunks_doc.md"
+    doc = await repo.upsert_document(
+        _sample_indexer_doc(doc_id="doc-chunks", path=doc_path, body="Chunks doc body")
     )
 
-    session = _mock_session()
-    mock_result = MagicMock()
-    mock_result.scalar_one.return_value = persisted_stub
-    session.execute.return_value = mock_result
+    initial_chunks = _sample_embedded_chunks(
+        doc.id,
+        ["first chunk alpha", "second chunk beta", "third chunk gamma", "fourth chunk delta", "fifth"],
+    )
+    deleted, inserted = await repo.replace_chunks(doc.id, initial_chunks, batch_size=2)
 
-    repo = RAGRepository(session)
-    doc = _sample_indexer_doc(doc_id="uuid-v1", path=file_path, extra_meta={"version": 1})
-    saved = await repo.upsert_document(doc)
+    assert (deleted, inserted) == (0, 5)
 
-    assert saved is persisted_stub
-    session.flush.assert_awaited_once()
-
-    stmt = session.execute.await_args.args[0]
-    compiled = stmt.compile(dialect=postgresql.dialect())
-    sql = str(compiled)
-
-    assert "INSERT INTO rag_documents" in sql
-    assert "ON CONFLICT (source_path) DO UPDATE" in sql
-    assert "RETURNING" in sql
-    assert compiled.params["embedding_model"] == "gemini-embedding-2"
-    assert compiled.params["embedding_dim"] == 768
-    assert compiled.params["checksum"] == expected_checksum
-
-
-async def test_replace_chunks_deletes_and_inserts_in_batches() -> None:
-    session = _mock_session()
-    session.execute.side_effect = [
-        SimpleNamespace(rowcount=3),  # DELETE result
-        SimpleNamespace(rowcount=2),  # Batch 1
-        SimpleNamespace(rowcount=2),  # Batch 2
-        SimpleNamespace(rowcount=1),  # Batch 3
+    stored_rows = list(
+        (
+            await async_session.execute(
+                select(RAGChunk)
+                .where(RAGChunk.document_id == doc.id)
+                .order_by(RAGChunk.chunk_index.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [c.chunk_index for c in stored_rows] == [0, 1, 2, 3, 4]
+    assert [c.content for c in stored_rows] == [
+        "first chunk alpha",
+        "second chunk beta",
+        "third chunk gamma",
+        "fourth chunk delta",
+        "fifth",
     ]
+    assert stored_rows[0].token_count == 3
+    assert stored_rows[1].metadata_json["block_id"] == "blk-1"
+    assert stored_rows[1].metadata_json["block_chunk_index"] == 0
 
-    repo = RAGRepository(session)
-    chunks = _sample_embedded_chunks("doc-1", ["c0", "c1", "c2", "c3", "c4"])
-    deleted, inserted = await repo.replace_chunks("doc-1", chunks, batch_size=2)
+    updated_chunks = _sample_embedded_chunks(doc.id, ["only one", "and two"])
+    deleted_2, inserted_2 = await repo.replace_chunks(doc.id, updated_chunks, batch_size=2)
 
-    assert (deleted, inserted) == (3, 5)
-    assert session.execute.await_count == 4
-    session.flush.assert_awaited_once()
+    assert (deleted_2, inserted_2) == (5, 2)
 
-    delete_stmt = session.execute.await_args_list[0].args[0]
-    assert "DELETE FROM rag_chunks" in str(delete_stmt.compile(dialect=postgresql.dialect()))
+    remaining = list(
+        (
+            await async_session.execute(
+                select(RAGChunk)
+                .where(RAGChunk.document_id == doc.id)
+                .order_by(RAGChunk.chunk_index.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [c.content for c in remaining] == ["only one", "and two"]
+    assert [c.chunk_index for c in remaining] == [0, 1]
 
-    first_insert_stmt = session.execute.await_args_list[1].args[0]
-    compiled_insert = first_insert_stmt.compile(dialect=postgresql.dialect())
-    assert "INSERT INTO rag_chunks" in str(compiled_insert)
-    assert compiled_insert.params["id_m0"] == "doc-1:0"
-    assert compiled_insert.params["chunk_index_m0"] == 0
-    assert compiled_insert.params["id_m1"] == "doc-1:1"
-    assert compiled_insert.params["chunk_index_m1"] == 1
 
-
-async def test_replace_chunks_handles_empty_sequence_and_invalid_batch_size() -> None:
-    session = _mock_session()
-    session.execute.return_value = SimpleNamespace(rowcount=2)
-
-    repo = RAGRepository(session)
+async def test_replace_chunks_handles_empty_sequence_and_invalid_batch_size(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
+    doc_path = tmp_path / "empty_doc.md"
+    doc = await repo.upsert_document(
+        _sample_indexer_doc(doc_id="doc-empty", path=doc_path, body="Empty doc body")
+    )
+    await repo.replace_chunks(doc.id, _sample_embedded_chunks(doc.id, ["a", "b"]))
 
     with pytest.raises(ValueError, match="batch_size"):
-        await repo.replace_chunks("doc-1", [], batch_size=0)
+        await repo.replace_chunks(doc.id, [], batch_size=0)
 
-    deleted, inserted = await repo.replace_chunks("doc-1", [])
+    deleted, inserted = await repo.replace_chunks(doc.id, [])
     assert (deleted, inserted) == (2, 0)
-    session.execute.assert_awaited_once()
-    session.flush.assert_awaited_once()

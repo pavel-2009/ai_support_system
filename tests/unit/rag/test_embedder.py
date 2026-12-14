@@ -20,7 +20,8 @@ def _build_embedder(dim: int = 768, batch_size: int = 2) -> tuple[GeminiEmbedder
         mock_client_cls.return_value = mock_client
 
         embedder = GeminiEmbedder(
-            api_key="test-key",
+            project_id="test-project",
+            location="global",
             model_name="gemini-embedding-001",
             dim=dim,
             batch_size=batch_size,
