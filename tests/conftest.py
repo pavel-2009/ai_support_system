@@ -12,17 +12,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.pool import StaticPool
 
-from main import app
-from app.db import Base, get_async_session
-from app.core.cache import Cache
-from app.core.dependencies import get_cache, get_uow
-from app.core.uow import UnitOfWork
-from app.core.rate_limit import limiter
-from app.core.redis import get_redis_client
-from app.models.user import User, UserRole
-from app.core.security import hash_password
-from app.core.config import settings
-from app.services.token_service import TokenService, _hash_token
+from app.main import app
+from app.app.db import Base, get_async_session
+from app.app.core.cache import Cache
+from app.app.core.dependencies import get_cache, get_uow
+from app.app.core.uow import UnitOfWork
+from app.app.core.rate_limit import limiter
+from app.app.core.redis import get_redis_client
+from app.app.models.user import User, UserRole
+from app.app.core.security import hash_password
+from app.app.core.config import settings
+from app.app.services.token_service import TokenService, _hash_token
 
 
 # === ТЕСТОВАЯ БД ===
@@ -176,7 +176,7 @@ def client(async_session):
 
 def _create_authenticated_client(async_session, user_email: str, user_role: UserRole = UserRole.USER):
     """Helper для создания независимого авторизованного клиента."""
-    from app.core.security import create_access_token
+    from app.app.core.security import create_access_token
     
     def override_get_async_session():
         yield async_session
