@@ -48,11 +48,7 @@ def _deterministic_chunk_id(document_id: str, doc_chunk_index: int) -> str:
 
 
 class RAGRepository:
-    """Repository for persisting RAG document metadata and embedded chunks.
-
-    Follows the Unit of Work convention: methods flush changes to the session
-    without committing or rolling back transactions.
-    """
+    """Repository for persisting RAG document metadata and embedded chunks"""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
