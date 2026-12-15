@@ -5,15 +5,16 @@ import pytest
 from rag.exceptions import RAGParseError
 from rag.indexer.parsers import (
     CSVParser,
+    DocumentParser,
     HTMLParser,
     JSONLParser,
     JSONParser,
     MDParser,
-    Parser,
     TOMLParser,
     TXTParser,
     YAMLParser,
     parse_file,
+    parse_files,
 )
 
 
@@ -224,7 +225,7 @@ def test_parsers_raise_on_missing_file(parser_cls, tmp_path: Path):
         parser_cls().parse(tmp_path / "missing.file")
 
 
-def test_parser_discovers_and_parses_directory_excluding_eval(tmp_path: Path):
+def test_document_parser_parses_files_and_rejects_unknown_extension(tmp_path: Path):
     md_file = tmp_path / "note.md"
     md_file.write_text("# Title\n\nBody.", encoding="utf-8")
 
@@ -232,21 +233,12 @@ def test_parser_discovers_and_parses_directory_excluding_eval(tmp_path: Path):
     yml_file.parent.mkdir()
     yml_file.write_text("key: value\n", encoding="utf-8")
 
-    eval_file = tmp_path / "_eval" / "ignored.jsonl"
-    eval_file.parent.mkdir()
-    eval_file.write_text('{"id": "1", "val": "ok"}\n', encoding="utf-8")
-
     unknown_file = tmp_path / "ignored.bin"
     unknown_file.write_text("binary", encoding="utf-8")
 
-    docs = Parser(tmp_path).parse()
-    assert sorted(doc.metadata["type"] for doc in docs) == ["md", "yaml"]
+    docs = DocumentParser().parse_files([md_file, yml_file])
+    assert [doc.metadata["type"] for doc in docs] == ["md", "yaml"]
+    assert [doc.metadata["type"] for doc in parse_files([md_file, yml_file])] == ["md", "yaml"]
 
     with pytest.raises(RAGParseError):
         parse_file(unknown_file)
-
-    with pytest.raises(RAGParseError):
-        Parser(tmp_path / "nonexistent").parse()
-
-    with pytest.raises(RAGParseError):
-        Parser(md_file).parse()

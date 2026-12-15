@@ -15,7 +15,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from rag.core.embedder import GeminiEmbedder
 from rag.indexer.chunking.chunker import RAGChunker
-from rag.indexer.parsers import Parser, parse_file
+from rag.indexer.discovery import discover_files
+from rag.indexer.parsers import parse_file
 
 
 def cosine_similarity(a: List[float], b: List[float]) -> float:
@@ -40,7 +41,7 @@ async def main() -> None:
     )
 
     # Pick first chunk from up to 6 different files to keep API usage tiny
-    files = Parser().discover_files()[:10]
+    files = discover_files()[:10]
     chunker = RAGChunker()
     sample_chunks = []
     for file_path in files:

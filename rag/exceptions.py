@@ -6,6 +6,11 @@ class RAGException(Exception):
     pass
 
 
+class RAGDiscoveryError(RAGException):
+    """RAG file discovery exception"""
+    pass
+
+
 class RAGParseError(RAGException):
     """RAG parsing exception"""
     pass

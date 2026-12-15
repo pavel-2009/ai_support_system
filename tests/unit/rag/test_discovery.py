@@ -1,52 +1,67 @@
 from pathlib import Path
 
-from rag.indexer.discovery.discovery import find_rag_files
+import pytest
+
+from rag.exceptions import RAGDiscoveryError
+from rag.indexer.discovery import discover_files
 
 
-def test_find_rag_files_groups_supported_extensions(tmp_path: Path) -> None:
-    expected = {
-        "toml": {"settings.toml"},
-        "yaml": {"settings.yaml", "legacy.yml"},
-        "md": {"guide.md"},
-        "html": {"article.html"},
-        "json": {"catalog.json", "records.jsonl"},
-        "txt": {"runbook.txt"},
-        "csv": {"table.csv"},
+def test_discover_files_finds_and_sorts_supported_extensions(tmp_path: Path) -> None:
+    filenames = {
+        "settings.toml",
+        "settings.yaml",
+        "legacy.yml",
+        "guide.md",
+        "article.html",
+        "legacy.htm",
+        "catalog.json",
+        "records.jsonl",
+        "runbook.txt",
+        "table.csv",
     }
 
-    for filenames in expected.values():
-        for filename in filenames:
-            file_path = tmp_path / "nested" / filename
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.touch()
-    (tmp_path / "nested" / "ignored.xml").touch()
+    nested = tmp_path / "nested"
+    nested.mkdir(parents=True)
+    for filename in filenames:
+        (nested / filename).touch()
+    (nested / "ignored.xml").touch()
+    (nested / "ignored.bin").touch()
 
-    found = find_rag_files(tmp_path)
+    found = discover_files(tmp_path)
 
-    for file_type, filenames in expected.items():
-        assert {file_path.name for file_path in getattr(found, file_type)} == filenames
+    assert found == sorted(found)
+    assert {file_path.name for file_path in found} == filenames
 
 
-def test_find_rag_files_excludes_eval_directories(tmp_path: Path) -> None:
+def test_discover_files_excludes_eval_directories_and_files(tmp_path: Path) -> None:
     included = tmp_path / "content" / "guide.md"
-    excluded = tmp_path / "content" / "_eval" / "case.md"
+    excluded_dir = tmp_path / "content" / "_eval" / "case.md"
+    excluded_prefixed_dir = tmp_path / "eval_set" / "case.md"
+    excluded_file = tmp_path / "content" / "eval_in_kb.jsonl"
+
     included.parent.mkdir(parents=True)
-    excluded.parent.mkdir()
+    excluded_dir.parent.mkdir()
+    excluded_prefixed_dir.parent.mkdir()
+
     included.touch()
-    excluded.touch()
+    excluded_dir.touch()
+    excluded_prefixed_dir.touch()
+    excluded_file.touch()
 
-    found = find_rag_files(tmp_path)
+    found = discover_files(tmp_path)
 
-    assert found.md == [included]
+    assert found == [included]
 
 
-def test_find_rag_files_returns_empty_lists_for_missing_path(tmp_path: Path) -> None:
-    found = find_rag_files(tmp_path / "missing")
+def test_discover_files_returns_empty_list_for_empty_directory(tmp_path: Path) -> None:
+    assert discover_files(tmp_path) == []
 
-    assert not found.toml
-    assert not found.yaml
-    assert not found.md
-    assert not found.html
-    assert not found.json
-    assert not found.txt
-    assert not found.csv
+
+def test_discover_files_raises_for_missing_or_file_path(tmp_path: Path) -> None:
+    with pytest.raises(RAGDiscoveryError, match="Directory not found"):
+        discover_files(tmp_path / "missing")
+
+    single_file = tmp_path / "guide.md"
+    single_file.touch()
+    with pytest.raises(RAGDiscoveryError, match="Path is not a directory"):
+        discover_files(single_file)

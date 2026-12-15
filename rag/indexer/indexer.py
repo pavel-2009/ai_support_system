@@ -5,8 +5,8 @@ import logging
 from rag.core.embedder.gemini import GeminiEmbedder
 from rag.core.repository.rag_repository import RAGRepository
 from rag.indexer.chunking.chunker import RAGChunker
-from rag.indexer.discovery.discovery import find_rag_files
-from rag.indexer.parsers.parser import RAGParser
+from rag.indexer.discovery import discover_files
+from rag.indexer.parsers.parser import DocumentParser
 
 
 logger = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ class RAGIndexer:
     def __init__(
         self,
         rag_repository: RAGRepository,
-        rag_parser: RAGParser,
+        rag_parser: DocumentParser,
         rag_chunker: RAGChunker,
         rag_embedder: GeminiEmbedder,
     ):
@@ -32,7 +32,7 @@ class RAGIndexer:
         """Index RAG documents"""
         
         # Find all rag files
-        rag_files = find_rag_files()
+        rag_files = discover_files()
         if not rag_files:
             logger.info("No RAG files found.")
             return
