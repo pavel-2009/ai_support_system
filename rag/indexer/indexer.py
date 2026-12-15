@@ -37,3 +37,5 @@ class RAGIndexer:
             logger.info("No RAG files found.")
             return
         logger.info(f"Found {len(rag_files)} RAG files.")
+
+        # 
