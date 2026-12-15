@@ -4,8 +4,10 @@ import asyncio
 import logging
 
 try:
+    from app.core.uow import UnitOfWork
     from app.db import async_session, engine
 except ModuleNotFoundError:
+    from app.app.core.uow import UnitOfWork
     from app.app.db import async_session, engine
 
 from rag.core.embedder import GeminiEmbedder
@@ -21,14 +23,13 @@ async def run_indexing() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     try:
-        async with async_session() as session:
+        async with UnitOfWork(async_session) as uow:
             indexer = RAGIndexer(
-                rag_repository=RAGRepository(session),
+                rag_repository=RAGRepository(uow.session),
                 rag_chunker=RAGChunker(),
                 rag_embedder=GeminiEmbedder(),
             )
             await indexer.index_documents()
-            await session.commit()
     finally:
         await engine.dispose()
 
