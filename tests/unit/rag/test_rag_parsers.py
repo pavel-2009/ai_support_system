@@ -3,19 +3,15 @@ from pathlib import Path
 import pytest
 
 from rag.exceptions import RAGParseError
-from rag.indexer.parsers import (
-    CSVParser,
-    DocumentParser,
-    HTMLParser,
-    JSONLParser,
-    JSONParser,
-    MDParser,
-    TOMLParser,
-    TXTParser,
-    YAMLParser,
-    parse_file,
-    parse_files,
-)
+from rag.indexer.parsers.csv import CSVParser
+from rag.indexer.parsers.html import HTMLParser
+from rag.indexer.parsers.json import JSONParser
+from rag.indexer.parsers.jsonl import JSONLParser
+from rag.indexer.parsers.md import MDParser
+from rag.indexer.parsers.parser import parse_file
+from rag.indexer.parsers.toml import TOMLParser
+from rag.indexer.parsers.txt import TXTParser
+from rag.indexer.parsers.yaml import YAMLParser
 
 
 def test_md_parser_splits_sections_and_ignores_code_fence_headings(tmp_path: Path):
@@ -225,7 +221,7 @@ def test_parsers_raise_on_missing_file(parser_cls, tmp_path: Path):
         parser_cls().parse(tmp_path / "missing.file")
 
 
-def test_document_parser_parses_files_and_rejects_unknown_extension(tmp_path: Path):
+def test_parse_file_dispatches_by_extension_and_rejects_unknown(tmp_path: Path):
     md_file = tmp_path / "note.md"
     md_file.write_text("# Title\n\nBody.", encoding="utf-8")
 
@@ -236,9 +232,8 @@ def test_document_parser_parses_files_and_rejects_unknown_extension(tmp_path: Pa
     unknown_file = tmp_path / "ignored.bin"
     unknown_file.write_text("binary", encoding="utf-8")
 
-    docs = DocumentParser().parse_files([md_file, yml_file])
-    assert [doc.metadata["type"] for doc in docs] == ["md", "yaml"]
-    assert [doc.metadata["type"] for doc in parse_files([md_file, yml_file])] == ["md", "yaml"]
+    assert parse_file(md_file).metadata["type"] == "md"
+    assert parse_file(yml_file).metadata["type"] == "yaml"
 
     with pytest.raises(RAGParseError):
         parse_file(unknown_file)

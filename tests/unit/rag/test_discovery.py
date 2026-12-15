@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from rag.exceptions import RAGDiscoveryError
-from rag.indexer.discovery import discover_files
+from rag.indexer.discovery.discovery import discover_files
 
 
 def test_discover_files_finds_and_sorts_supported_extensions(tmp_path: Path) -> None:

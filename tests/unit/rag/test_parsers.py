@@ -4,14 +4,12 @@ import json
 import pytest
 
 from rag.exceptions import RAGParseError
-from rag.indexer.parsers import (
-    JSONLParser,
-    JSONParser,
-    MDParser,
-    TOMLParser,
-    TXTParser,
-    YAMLParser,
-)
+from rag.indexer.parsers.json import JSONParser
+from rag.indexer.parsers.jsonl import JSONLParser
+from rag.indexer.parsers.md import MDParser
+from rag.indexer.parsers.toml import TOMLParser
+from rag.indexer.parsers.txt import TXTParser
+from rag.indexer.parsers.yaml import YAMLParser
 
 
 def test_yaml_parser_formats_nested_sections_cleanly(tmp_path: Path) -> None:
