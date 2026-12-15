@@ -1,7 +1,7 @@
 """Mini script to preview parser output for one file of each supported type."""
 
-from rag.indexer.discovery import discover_files
-from rag.indexer.parsers import parse_file
+from rag.indexer.discovery.discovery import discover_files
+from rag.indexer.parsers.parser import parse_file
 
 
 def main() -> None:

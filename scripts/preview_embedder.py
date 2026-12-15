@@ -15,8 +15,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from rag.core.embedder import GeminiEmbedder
 from rag.indexer.chunking.chunker import RAGChunker
-from rag.indexer.discovery import discover_files
-from rag.indexer.parsers import parse_file
+from rag.indexer.discovery.discovery import discover_files
+from rag.indexer.parsers.parser import parse_file
 
 
 def cosine_similarity(a: List[float], b: List[float]) -> float:
