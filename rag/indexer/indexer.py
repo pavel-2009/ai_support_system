@@ -5,8 +5,8 @@ import logging
 from rag.core.embedder.gemini import GeminiEmbedder
 from rag.core.repository.rag_repository import RAGRepository
 from rag.indexer.chunking.chunker import RAGChunker
-from rag.indexer.discovery import discover_files
-from rag.indexer.parsers.parser import DocumentParser
+from rag.indexer.discovery.discovery import discover_files
+from rag.indexer.parsers.parser import parse_file
 
 
 logger = logging.getLogger(__name__)
@@ -18,12 +18,10 @@ class RAGIndexer:
     def __init__(
         self,
         rag_repository: RAGRepository,
-        rag_parser: DocumentParser,
         rag_chunker: RAGChunker,
         rag_embedder: GeminiEmbedder,
     ):
         self._rag_repository = rag_repository
-        self._rag_parser = rag_parser
         self._rag_chunker = rag_chunker
         self._rag_embedder = rag_embedder
 
