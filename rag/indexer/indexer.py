@@ -77,3 +77,30 @@ class RAGIndexer:
         await self._rag_repository.upsert_documents(documents, embedded_chunks)
 
         logger.info(f"Indexed {len(documents)} documents, {len(embedded_chunks)} chunks.")
+
+
+async def run_indexing() -> None:
+    """Index knowledge base documents within a UnitOfWork transaction."""
+    try:
+        from app.core.uow import UnitOfWork
+        from app.db import async_session, engine
+    except ModuleNotFoundError:
+        from app.app.core.uow import UnitOfWork
+        from app.app.db import async_session, engine
+
+    from rag.core.embedder import GeminiEmbedder
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    try:
+        async with UnitOfWork(async_session) as uow:
+            indexer = RAGIndexer(
+                rag_repository=RAGRepository(uow.session),
+                rag_chunker=RAGChunker(),
+                rag_embedder=GeminiEmbedder(),
+            )
+            await indexer.index_documents()
+    finally:
+        await engine.dispose()
