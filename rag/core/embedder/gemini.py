@@ -23,7 +23,6 @@ class GeminiEmbedder(BaseEmbedder):
         location: str = "global",
         model_name: str = settings.RAG_EMBEDDING_MODEL,
         dim: int = settings.RAG_EMBEDDING_DIM,
-        batch_size: int = settings.RAG_BATCH_SIZE,
     ) -> None:
         self.client = genai.Client(
             vertexai=True,
@@ -32,14 +31,13 @@ class GeminiEmbedder(BaseEmbedder):
         )
         self.model_name = model_name
         self._dim = dim
-        self.batch_size = batch_size
 
     @property
     def dimension(self) -> int:
         return self._dim
 
     @retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=1, max=10), reraise=True)
-    async def _embed_batch(self, texts: List[str], task_type: str) -> List[List[float]]:
+    async def _embed(self, texts: List[str], task_type: str) -> List[List[float]]:
         response = await self.client.aio.models.embed_content(
             model=self.model_name,
             contents=texts,
@@ -51,17 +49,11 @@ class GeminiEmbedder(BaseEmbedder):
         return [item.values for item in response.embeddings]
 
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Generate document embeddings for a list of texts in batches."""
+        """Generate document embeddings for all texts in a single API call."""
         if not texts:
             return []
-
-        vectors: List[List[float]] = []
-        for i in range(0, len(texts), self.batch_size):
-            batch = texts[i : i + self.batch_size]
-            vectors.extend(await self._embed_batch(batch, "RETRIEVAL_DOCUMENT"))
-
-        return vectors
+        return await self._embed(texts, "RETRIEVAL_DOCUMENT")
 
     async def embed_query(self, text: str) -> List[float]:
         """Generate query embedding for a single search string."""
-        return (await self._embed_batch([text], "RETRIEVAL_QUERY"))[0]
+        return (await self._embed([text], "RETRIEVAL_QUERY"))[0]

@@ -51,10 +51,9 @@ async def main() -> None:
         if len(sample_chunks) >= 6:
             break
 
-    # Small batch_size=3 to exercise multi-batch splitting in embed_texts()
-    embedder = GeminiEmbedder(dim=768, batch_size=30)
+    embedder = GeminiEmbedder(dim=768)
     print(f"Model: {embedder.model_name} | Expected dim: {embedder.dimension}")
-    print(f"Embedding {len(sample_chunks)} sample chunks (batch_size={embedder.batch_size})...\n")
+    print(f"Embedding {len(sample_chunks)} sample chunks...\n")
 
     texts = [chunk.text for chunk in sample_chunks]
     doc_vectors = await embedder.embed_texts(texts)

@@ -2,7 +2,7 @@
 
 import hashlib
 import pathlib
-from typing import Optional, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import delete, func, select
@@ -66,28 +66,37 @@ class RAGRepository:
         )
         return result.scalar_one_or_none()
 
-    async def upsert_document(
+    async def upsert_documents(
         self,
-        document: IndexerRAGDocument,
+        documents: Sequence[IndexerRAGDocument],
+        chunks: Sequence[EmbeddedRAGChunk],
         embedding_model: str = settings.RAG_EMBEDDING_MODEL,
         embedding_dim: int = settings.RAG_EMBEDDING_DIM,
-        checksum: Optional[str] = None,
-    ) -> RAGDocument:
-        """Insert or update RAGDocument metadata by source_path without touching chunks."""
-        source_path = _normalize_source_path(document.path)
-        resolved_checksum = checksum or _compute_document_checksum(document)
-        candidate_id = document.id or _deterministic_document_id(source_path)
-        metadata_payload = dict(document.metadata)
+    ) -> Tuple[int, int]:
+        """Upsert a batch of documents and replace all their chunks.
 
-        insert_stmt = self._dialect_insert(RAGDocument).values(
-            id=candidate_id,
-            source_path=source_path,
-            checksum=resolved_checksum,
-            embedding_model=embedding_model,
-            embedding_dim=embedding_dim,
-            metadata_json=metadata_payload,
-        )
+        One statement for documents upsert, one for deleting old chunks and
+        one for inserting new chunks. Returns (deleted_chunks, inserted_chunks).
+        """
+        if not documents:
+            return 0, 0
 
+        # 1. Upsert documents metadata
+        doc_rows = []
+        for document in documents:
+            source_path = _normalize_source_path(document.path)
+            doc_rows.append(
+                {
+                    "id": document.id or _deterministic_document_id(source_path),
+                    "source_path": source_path,
+                    "checksum": _compute_document_checksum(document),
+                    "embedding_model": embedding_model,
+                    "embedding_dim": embedding_dim,
+                    "metadata_json": dict(document.metadata),
+                }
+            )
+
+        insert_stmt = self._dialect_insert(RAGDocument).values(doc_rows)
         result = await self.session.execute(
             insert_stmt.on_conflict_do_update(
                 index_elements=[RAGDocument.source_path],
@@ -98,27 +107,19 @@ class RAGRepository:
                     "metadata_json": insert_stmt.excluded.metadata_json,
                     "updated_at": func.now(),
                 },
-            )
-            .returning(RAGDocument)
-            .execution_options(populate_existing=True)
+            ).returning(RAGDocument.id, RAGDocument.source_path)
         )
 
-        persisted_doc = result.scalar_one()
-        await self.session.flush()
-        return persisted_doc
+        # Existing documents keep their persisted id, so map parser id -> persisted id
+        persisted_ids = {row.source_path: row.id for row in result}
+        doc_id_map = {
+            document.id: persisted_ids[_normalize_source_path(document.path)]
+            for document in documents
+        }
 
-    async def replace_chunks(
-        self,
-        document_id: str,
-        chunks: Sequence[EmbeddedRAGChunk],
-        batch_size: int = settings.RAG_BATCH_SIZE,
-    ) -> Tuple[int, int]:
-        """Atomically replace all chunks of a document with the new embedded chunks."""
-        if batch_size <= 0:
-            raise ValueError("batch_size must be a positive integer")
-
+        # 2. Delete old chunks of all documents in the batch
         delete_result = await self.session.execute(
-            delete(RAGChunk).where(RAGChunk.document_id == document_id)
+            delete(RAGChunk).where(RAGChunk.document_id.in_(doc_id_map.values()))
         )
         deleted_count = int(delete_result.rowcount or 0)
 
@@ -126,15 +127,15 @@ class RAGRepository:
             await self.session.flush()
             return deleted_count, 0
 
+        # 3. Insert new chunks
         rows = []
-        for doc_chunk_idx, item in enumerate(chunks):
+        doc_chunk_counters: Dict[str, int] = {}
+        for item in chunks:
             source_chunk = item.chunk
-            chunk_meta = {
-                **source_chunk.metadata,
-                "block_id": source_chunk.block_id,
-                "block_chunk_index": source_chunk.chunk_index,
-                "source_chunk_id": source_chunk.id,
-            }
+            document_id = doc_id_map[source_chunk.document_id]
+            doc_chunk_idx = doc_chunk_counters.get(document_id, 0)
+            doc_chunk_counters[document_id] = doc_chunk_idx + 1
+
             rows.append(
                 {
                     "id": _deterministic_chunk_id(document_id, doc_chunk_idx),
@@ -143,15 +144,15 @@ class RAGRepository:
                     "content": source_chunk.text,
                     "token_count": item.token_count,
                     "embedding": list(item.embedding),
-                    "metadata_json": chunk_meta,
+                    "metadata_json": {
+                        **source_chunk.metadata,
+                        "block_id": source_chunk.block_id,
+                        "block_chunk_index": source_chunk.chunk_index,
+                        "source_chunk_id": source_chunk.id,
+                    },
                 }
             )
 
-        inserted_count = 0
-        for start in range(0, len(rows), batch_size):
-            batch = rows[start : start + batch_size]
-            await self.session.execute(self._dialect_insert(RAGChunk).values(batch))
-            inserted_count += len(batch)
-
+        await self.session.execute(self._dialect_insert(RAGChunk).values(rows))
         await self.session.flush()
-        return deleted_count, inserted_count
+        return deleted_count, len(rows)

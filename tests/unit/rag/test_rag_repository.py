@@ -58,7 +58,7 @@ async def test_get_document_by_path_returns_none_when_missing(async_session: Asy
     assert found is None
 
 
-async def test_upsert_document_inserts_and_updates_preserving_id(
+async def test_upsert_documents_inserts_and_updates_preserving_id(
     async_session: AsyncSession,
     tmp_path: Path,
 ) -> None:
@@ -68,8 +68,10 @@ async def test_upsert_document_inserts_and_updates_preserving_id(
     expected_v1_checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
 
     doc_v1 = _sample_indexer_doc(doc_id="uuid-v1", path=file_path, extra_meta={"version": 1})
-    saved_v1 = await repo.upsert_document(doc_v1)
+    await repo.upsert_documents([doc_v1], [])
 
+    saved_v1 = await repo.get_document_by_path(file_path)
+    assert saved_v1 is not None
     assert saved_v1.id == "uuid-v1"
     assert saved_v1.source_path == file_path.as_posix()
     assert saved_v1.checksum == expected_v1_checksum
@@ -77,100 +79,64 @@ async def test_upsert_document_inserts_and_updates_preserving_id(
     assert saved_v1.embedding_dim == 768
     assert saved_v1.metadata_json["version"] == 1
 
-    # Re-parsing the modified file yields a brand-new random UUID in the parser,
-    # yet upsert_document must preserve the existing primary key on source_path conflict.
+    # Re-parsing yields a new random UUID, but the persisted id must be preserved.
     file_path.write_text("# v2\nUpdated content", encoding="utf-8")
     expected_v2_checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
     doc_v2 = _sample_indexer_doc(doc_id="uuid-v2-new", path=file_path, extra_meta={"version": 2})
+    chunks = _sample_embedded_chunks(doc_v2.id, ["chunk"])
+    await repo.upsert_documents([doc_v2], chunks)
 
-    saved_v2 = await repo.upsert_document(doc_v2)
-
+    async_session.expire_all()
+    saved_v2 = await repo.get_document_by_path(file_path)
+    assert saved_v2 is not None
     assert saved_v2.id == "uuid-v1"
     assert saved_v2.checksum == expected_v2_checksum
-    assert saved_v2.embedding_model == "gemini-embedding-2"
-    assert saved_v2.embedding_dim == 768
     assert saved_v2.metadata_json["version"] == 2
 
-    fetched = await repo.get_document_by_path(file_path)
-    assert fetched is not None
-    assert fetched.id == "uuid-v1"
-    assert fetched.checksum == expected_v2_checksum
+    stored = (await async_session.execute(select(RAGChunk))).scalars().all()
+    assert [c.document_id for c in stored] == ["uuid-v1"]
 
 
-async def test_replace_chunks_batches_and_replaces_existing_chunks(
+async def test_upsert_documents_batch_replaces_chunks_per_document(
     async_session: AsyncSession,
     tmp_path: Path,
 ) -> None:
     repo = RAGRepository(async_session)
-    doc_path = tmp_path / "chunks_doc.md"
-    doc = await repo.upsert_document(
-        _sample_indexer_doc(doc_id="doc-chunks", path=doc_path, body="Chunks doc body")
-    )
+    doc_a = _sample_indexer_doc(doc_id="doc-a", path=tmp_path / "a.md", body="A body")
+    doc_b = _sample_indexer_doc(doc_id="doc-b", path=tmp_path / "b.md", body="B body")
 
-    initial_chunks = _sample_embedded_chunks(
-        doc.id,
-        ["first chunk alpha", "second chunk beta", "third chunk gamma", "fourth chunk delta", "fifth"],
+    chunks = _sample_embedded_chunks("doc-a", ["a1", "a2", "a3"]) + _sample_embedded_chunks(
+        "doc-b", ["b1", "b2"]
     )
-    deleted, inserted = await repo.replace_chunks(doc.id, initial_chunks, batch_size=2)
-
+    deleted, inserted = await repo.upsert_documents([doc_a, doc_b], chunks)
     assert (deleted, inserted) == (0, 5)
 
-    stored_rows = list(
-        (
-            await async_session.execute(
-                select(RAGChunk)
-                .where(RAGChunk.document_id == doc.id)
-                .order_by(RAGChunk.chunk_index.asc())
-            )
+    rows = (
+        await async_session.execute(
+            select(RAGChunk).order_by(RAGChunk.document_id, RAGChunk.chunk_index)
         )
-        .scalars()
-        .all()
-    )
-    assert [c.chunk_index for c in stored_rows] == [0, 1, 2, 3, 4]
-    assert [c.content for c in stored_rows] == [
-        "first chunk alpha",
-        "second chunk beta",
-        "third chunk gamma",
-        "fourth chunk delta",
-        "fifth",
+    ).scalars().all()
+    assert [(c.document_id, c.chunk_index, c.content) for c in rows] == [
+        ("doc-a", 0, "a1"),
+        ("doc-a", 1, "a2"),
+        ("doc-a", 2, "a3"),
+        ("doc-b", 0, "b1"),
+        ("doc-b", 1, "b2"),
     ]
-    assert stored_rows[0].token_count == 3
-    assert stored_rows[1].metadata_json["block_id"] == "blk-1"
-    assert stored_rows[1].metadata_json["block_chunk_index"] == 0
+    assert rows[0].token_count == 1
+    assert rows[1].metadata_json["block_id"] == "blk-1"
+    assert rows[1].metadata_json["block_chunk_index"] == 0
 
-    updated_chunks = _sample_embedded_chunks(doc.id, ["only one", "and two"])
-    deleted_2, inserted_2 = await repo.replace_chunks(doc.id, updated_chunks, batch_size=2)
-
-    assert (deleted_2, inserted_2) == (5, 2)
-
-    remaining = list(
-        (
-            await async_session.execute(
-                select(RAGChunk)
-                .where(RAGChunk.document_id == doc.id)
-                .order_by(RAGChunk.chunk_index.asc())
-            )
-        )
-        .scalars()
-        .all()
+    # Re-index: doc-a gets new chunks, doc-b gets none
+    deleted_2, inserted_2 = await repo.upsert_documents(
+        [doc_a, doc_b], _sample_embedded_chunks("doc-a", ["only one"])
     )
-    assert [c.content for c in remaining] == ["only one", "and two"]
-    assert [c.chunk_index for c in remaining] == [0, 1]
+    assert (deleted_2, inserted_2) == (5, 1)
+
+    remaining = (await async_session.execute(select(RAGChunk))).scalars().all()
+    assert [(c.document_id, c.content) for c in remaining] == [("doc-a", "only one")]
 
 
-async def test_replace_chunks_handles_empty_sequence_and_invalid_batch_size(
-    async_session: AsyncSession,
-    tmp_path: Path,
-) -> None:
+async def test_upsert_documents_empty_batch_is_noop(async_session: AsyncSession) -> None:
     repo = RAGRepository(async_session)
-    doc_path = tmp_path / "empty_doc.md"
-    doc = await repo.upsert_document(
-        _sample_indexer_doc(doc_id="doc-empty", path=doc_path, body="Empty doc body")
-    )
-    await repo.replace_chunks(doc.id, _sample_embedded_chunks(doc.id, ["a", "b"]))
-
-    with pytest.raises(ValueError, match="batch_size"):
-        await repo.replace_chunks(doc.id, [], batch_size=0)
-
-    deleted, inserted = await repo.replace_chunks(doc.id, [])
-    assert (deleted, inserted) == (2, 0)
+    assert await repo.upsert_documents([], []) == (0, 0)

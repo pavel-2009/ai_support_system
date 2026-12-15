@@ -12,7 +12,7 @@ def _make_response(vectors: list[list[float]]) -> SimpleNamespace:
     )
 
 
-def _build_embedder(dim: int = 768, batch_size: int = 2) -> tuple[GeminiEmbedder, AsyncMock]:
+def _build_embedder(dim: int = 768) -> tuple[GeminiEmbedder, AsyncMock]:
     with patch("rag.core.embedder.gemini.genai.Client") as mock_client_cls:
         embed_content_mock = AsyncMock()
         mock_client = MagicMock()
@@ -24,7 +24,6 @@ def _build_embedder(dim: int = 768, batch_size: int = 2) -> tuple[GeminiEmbedder
             location="global",
             model_name="gemini-embedding-001",
             dim=dim,
-            batch_size=batch_size,
         )
     return embedder, embed_content_mock
 
@@ -43,33 +42,21 @@ async def test_embed_texts_empty_input_skips_api_call() -> None:
     embed_content_mock.assert_not_called()
 
 
-async def test_embed_texts_batches_requests_and_preserves_order() -> None:
-    embedder, embed_content_mock = _build_embedder(dim=3, batch_size=2)
-    embed_content_mock.side_effect = [
-        _make_response([[1.0, 0.0, 0.0], [2.0, 0.0, 0.0]]),
-        _make_response([[3.0, 0.0, 0.0], [4.0, 0.0, 0.0]]),
-        _make_response([[5.0, 0.0, 0.0]]),
-    ]
+async def test_embed_texts_sends_all_texts_in_single_call() -> None:
+    embedder, embed_content_mock = _build_embedder(dim=3)
+    embed_content_mock.return_value = _make_response(
+        [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]]
+    )
 
-    texts = ["t1", "t2", "t3", "t4", "t5"]
-    vectors = await embedder.embed_texts(texts)
+    vectors = await embedder.embed_texts(["t1", "t2", "t3"])
 
-    assert vectors == [
-        [1.0, 0.0, 0.0],
-        [2.0, 0.0, 0.0],
-        [3.0, 0.0, 0.0],
-        [4.0, 0.0, 0.0],
-        [5.0, 0.0, 0.0],
-    ]
-    assert embed_content_mock.await_count == 3
-
-    batches_sent = [call.kwargs["contents"] for call in embed_content_mock.await_args_list]
-    assert batches_sent == [["t1", "t2"], ["t3", "t4"], ["t5"]]
-
-    first_call_kwargs = embed_content_mock.await_args_list[0].kwargs
-    assert first_call_kwargs["model"] == "gemini-embedding-001"
-    assert first_call_kwargs["config"].task_type == "RETRIEVAL_DOCUMENT"
-    assert first_call_kwargs["config"].output_dimensionality == 3
+    assert vectors == [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]]
+    embed_content_mock.assert_awaited_once()
+    kwargs = embed_content_mock.await_args.kwargs
+    assert kwargs["contents"] == ["t1", "t2", "t3"]
+    assert kwargs["model"] == "gemini-embedding-001"
+    assert kwargs["config"].task_type == "RETRIEVAL_DOCUMENT"
+    assert kwargs["config"].output_dimensionality == 3
 
 
 async def test_embed_query_uses_retrieval_query_task_type() -> None:
@@ -87,7 +74,7 @@ async def test_embed_query_uses_retrieval_query_task_type() -> None:
 
 
 async def test_embed_texts_retries_on_transient_failure() -> None:
-    embedder, embed_content_mock = _build_embedder(dim=2, batch_size=10)
+    embedder, embed_content_mock = _build_embedder(dim=2)
     embed_content_mock.side_effect = [
         RuntimeError("429 Too Many Requests"),
         RuntimeError("503 Unavailable"),
@@ -102,7 +89,7 @@ async def test_embed_texts_retries_on_transient_failure() -> None:
 
 
 async def test_embed_texts_reraises_after_max_retries() -> None:
-    embedder, embed_content_mock = _build_embedder(dim=2, batch_size=10)
+    embedder, embed_content_mock = _build_embedder(dim=2)
     embed_content_mock.side_effect = RuntimeError("persistent error")
 
     with patch("asyncio.sleep", new=AsyncMock()):
