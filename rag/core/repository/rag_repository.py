@@ -79,7 +79,7 @@ class RAGRepository:
         candidate_id = document.id or _deterministic_document_id(source_path)
         metadata_payload = dict(document.metadata)
 
-        insert_stmt = self._dialect_insert(RAGDocument).values(
+        insert_or_update = self._dialect_insert(RAGDocument).values(
             id=candidate_id,
             source_path=source_path,
             checksum=resolved_checksum,
@@ -88,22 +88,17 @@ class RAGRepository:
             metadata_json=metadata_payload,
         )
 
-        upsert_stmt = (
-            insert_stmt.on_conflict_do_update(
-                index_elements=[RAGDocument.source_path],
-                set_={
-                    "checksum": insert_stmt.excluded.checksum,
-                    "embedding_model": insert_stmt.excluded.embedding_model,
-                    "embedding_dim": insert_stmt.excluded.embedding_dim,
-                    "metadata_json": insert_stmt.excluded.metadata_json,
-                    "updated_at": func.now(),
-                },
-            )
-            .returning(RAGDocument)
-            .execution_options(populate_existing=True)
-        )
-
-        result = await self.session.execute(upsert_stmt)
+        result = insert_or_update.on_conflict_do_update(
+            index_elements=[RAGDocument.source_path],
+            set_={
+                "checksum": insert_or_update.excluded.checksum,
+                "embedding_model": insert_or_update.excluded.embedding_model,
+                "embedding_dim": insert_or_update.excluded.embedding_dim,
+                "metadata_json": insert_or_update.excluded.metadata_json,
+                "updated_at": func.now(),
+            },
+        ).returning(RAGDocument).execution_options(populate_existing=True)
+        
         persisted_doc = result.scalar_one()
         await self.session.flush()
         return persisted_doc
