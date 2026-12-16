@@ -81,6 +81,7 @@ services:
       - ./rag:/opt/rag/rag
       - ./knowledge_base:/app/knowledge_base:ro
       - ./logs/web:/app/logs
+      - ./secrets/gcp-key.json:/app/secrets/gcp-key.json:ro
     environment:
       - PYTHONPATH=/app:/opt/rag
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/mydatabase
@@ -88,6 +89,7 @@ services:
       - LLM_API_KEY=${LLM_API_KEY:-ollama}
       - LLM_MODEL=${LLM_MODEL:-llama3.1}
       - RATE_LIMIT_OVERRIDE=${RATE_LIMIT_OVERRIDE:-}
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/gcp-key.json
     command: uvicorn main:app --host 0.0.0.0 --port 8001
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
@@ -106,6 +108,7 @@ services:
       - ./app:/app
       - ./rag:/opt/rag/rag
       - ./logs/celery:/app/logs
+      - ./secrets/gcp-key.json:/app/secrets/gcp-key.json:ro
     environment:
       - PYTHONPATH=/app:/opt/rag
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus-multiproc
@@ -114,6 +117,7 @@ services:
       - LLM_API_KEY=${LLM_API_KEY:-ollama}
       - LLM_MODEL=${LLM_MODEL:-llama3.1}
       - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-4}
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/gcp-key.json
     depends_on:
       redis:
         condition: service_started
