@@ -35,6 +35,7 @@ services:
       - "4318:4318"
   ollama:
     image: ollama/ollama:latest
+    profiles: ["local-llm"]
     ports:
       - "11434:11434"
     volumes:
@@ -46,6 +47,7 @@ services:
       retries: 20
   ollama-model:
     image: ollama/ollama:latest
+    profiles: ["local-llm"]
     environment:
       OLLAMA_HOST: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-llama3.1}
@@ -97,8 +99,6 @@ services:
         condition: service_started
       migrate:
         condition: service_completed_successfully
-      ollama-model:
-        condition: service_completed_successfully
   celery:
     build: ./app
     command: ["/bin/sh", "-c", "mkdir -p /tmp/prometheus-multiproc && rm -f /tmp/prometheus-multiproc/* && exec celery -A app.celery.celery_app:celery_app worker --loglevel=info --concurrency=${CELERY_CONCURRENCY:-4}"]
@@ -118,8 +118,6 @@ services:
       redis:
         condition: service_started
       migrate:
-        condition: service_completed_successfully
-      ollama-model:
         condition: service_completed_successfully
     expose:
       - "8002"
