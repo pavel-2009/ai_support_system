@@ -23,4 +23,4 @@ index:
 		docker compose exec web python -m rag.indexer
 
 check_index:
-		docker compose exec postgres psql -d ai_support -c "SELECT * FROM knowledge_documents;"
+		docker compose exec postgres psql -U postgres -d mydatabase -c "SELECT count(*) AS documents FROM rag_documents;" -c "SELECT count(*) AS chunks FROM rag_chunks;"
