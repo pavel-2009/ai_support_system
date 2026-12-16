@@ -21,3 +21,6 @@ migrate:
 
 index:
 		docker compose exec web python -m rag.indexer
+
+check_index:
+		docker compose exec postgres psql -d ai_support -c "SELECT * FROM knowledge_documents;"
