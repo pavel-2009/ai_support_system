@@ -18,6 +18,8 @@ from rag.core.embedder.base import BaseEmbedder
 class GeminiEmbedder(BaseEmbedder):
     """Gemini embedder."""
 
+    MAX_BATCH_SIZE = 250
+
     def __init__(
         self,
         project_id: str = "project-25da66b7-efb0-4357-a5e",
@@ -59,10 +61,14 @@ class GeminiEmbedder(BaseEmbedder):
         return [item.values for item in response.embeddings]
 
     async def embed_texts(self, texts: List[str]) -> List[List[float]]:
-        """Generate document embeddings for all texts in a single API call."""
+        """Generate document embeddings, chunking requests to stay within API limits."""
         if not texts:
             return []
-        return await self._embed(texts, "RETRIEVAL_DOCUMENT")
+        embeddings: List[List[float]] = []
+        for start in range(0, len(texts), self.MAX_BATCH_SIZE):
+            batch = texts[start : start + self.MAX_BATCH_SIZE]
+            embeddings.extend(await self._embed(batch, "RETRIEVAL_DOCUMENT"))
+        return embeddings
 
     async def embed_query(self, text: str) -> List[float]:
         """Generate query embedding for a single search string."""

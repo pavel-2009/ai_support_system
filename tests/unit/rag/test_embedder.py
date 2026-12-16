@@ -121,3 +121,21 @@ async def test_embed_texts_wraps_each_text_as_content_for_gemini_embedding_2() -
     contents = embed_content_mock.await_args.kwargs["contents"]
     assert len(contents) == 2
     assert all(len(c.parts) == 1 and c.parts[0].text == t for c, t in zip(contents, ["t1", "t2"]))
+
+
+async def test_embed_texts_splits_requests_exceeding_max_batch_size() -> None:
+    embedder, embed_content_mock = _build_embedder(dim=1)
+    embed_content_mock.side_effect = [
+        _make_response([[float(i)] for i in range(250)]),
+        _make_response([[float(i)] for i in range(250, 260)]),
+    ]
+
+    texts = [f"t{i}" for i in range(260)]
+    vectors = await embedder.embed_texts(texts)
+
+    assert len(vectors) == 260
+    assert vectors[0] == [0.0]
+    assert vectors[259] == [259.0]
+    assert embed_content_mock.await_count == 2
+    assert len(embed_content_mock.await_args_list[0].kwargs["contents"]) == 250
+    assert len(embed_content_mock.await_args_list[1].kwargs["contents"]) == 10
