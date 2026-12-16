@@ -16,17 +16,6 @@ from app.core.correlation import get_correlation_id
 _LOGGING_CONFIGURED = False
 
 
-class _ExactLevelFilter(logging.Filter):
-    """Пропускает записи только одного уровня."""
-
-    def __init__(self, level: int) -> None:
-        super().__init__()
-        self.level = level
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno == self.level
-
-
 class _LevelRangeFilter(logging.Filter):
     """Пропускает записи в заданном диапазоне уровней."""
 
@@ -106,7 +95,6 @@ def configure_logging() -> None:
 
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.INFO)
-    console_handler.addFilter(_ExactLevelFilter(logging.INFO))
     console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
 

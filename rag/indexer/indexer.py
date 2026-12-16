@@ -43,15 +43,28 @@ class RAGIndexer:
             return
         logger.info(f"Found {len(rag_files)} RAG files.")
 
+        total_documents = 0
+        total_chunks = 0
+        failed_batches = 0
+
         for start in range(0, len(rag_files), self._batch_size):
             batch = rag_files[start : start + self._batch_size]
+            logger.info(f"Processing batch {start}-{start + len(batch)} ({len(batch)} files).")
             try:
-                await self._process_batch(batch)
+                docs_count, chunks_count = await self._process_batch(batch)
+                total_documents += docs_count
+                total_chunks += chunks_count
             except Exception as e:
+                failed_batches += 1
                 await self._rag_repository.session.rollback()
-                logger.error(f"Failed to process batch {start}-{start + len(batch)}: {e}")
+                logger.exception(f"Failed to process batch {start}-{start + len(batch)}: {e}")
 
-    async def _process_batch(self, file_paths: List[pathlib.Path]) -> None:
+        logger.info(
+            f"RAG indexing finished: {total_documents} documents, "
+            f"{total_chunks} chunks, {failed_batches} failed batches."
+        )
+
+    async def _process_batch(self, file_paths: List[pathlib.Path]) -> tuple[int, int]:
         """Parse, chunk, embed and store a batch of files."""
         # 1. Parse all files of the batch
         documents: List[RAGDocument] = []
@@ -61,10 +74,12 @@ class RAGIndexer:
             except Exception as e:
                 logger.error(f"Failed to parse {file_path}: {e}")
         if not documents:
-            return
+            logger.warning("No documents parsed in batch; skipping.")
+            return 0, 0
 
         # 2. Chunk all documents
         chunks = self._rag_chunker.chunk_documents(documents)
+        logger.info(f"Created {len(chunks)} chunks from {len(documents)} documents; generating embeddings...")
 
         # 3. Embed all chunks in a single call
         embeddings = await self._rag_embedder.embed_texts([chunk.text for chunk in chunks])
@@ -77,6 +92,7 @@ class RAGIndexer:
         await self._rag_repository.upsert_documents(documents, embedded_chunks)
 
         logger.info(f"Indexed {len(documents)} documents, {len(embedded_chunks)} chunks.")
+        return len(documents), len(embedded_chunks)
 
 
 async def run_indexing() -> None:
@@ -94,6 +110,7 @@ async def run_indexing() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    logger.info("Starting RAG indexing.")
     try:
         async with UnitOfWork(async_session) as uow:
             indexer = RAGIndexer(
