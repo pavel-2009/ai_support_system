@@ -97,3 +97,27 @@ async def test_embed_texts_reraises_after_max_retries() -> None:
             await embedder.embed_texts(["fail"])
 
     assert embed_content_mock.await_count == 4
+
+
+async def test_embed_texts_wraps_each_text_as_content_for_gemini_embedding_2() -> None:
+    with patch("rag.core.embedder.gemini.genai.Client") as mock_client_cls:
+        embed_content_mock = AsyncMock(
+            return_value=_make_response([[1.0, 0.0], [0.0, 1.0]])
+        )
+        mock_client = MagicMock()
+        mock_client.aio.models.embed_content = embed_content_mock
+        mock_client_cls.return_value = mock_client
+
+        embedder = GeminiEmbedder(
+            project_id="test-project",
+            location="global",
+            model_name="gemini-embedding-2",
+            dim=2,
+        )
+
+    vectors = await embedder.embed_texts(["t1", "t2"])
+
+    assert vectors == [[1.0, 0.0], [0.0, 1.0]]
+    contents = embed_content_mock.await_args.kwargs["contents"]
+    assert len(contents) == 2
+    assert all(len(c.parts) == 1 and c.parts[0].text == t for c, t in zip(contents, ["t1", "t2"]))
