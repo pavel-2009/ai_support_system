@@ -17,10 +17,12 @@ class RAGChunk(BaseModel):
 
 
 class EmbeddedRAGChunk(BaseModel):
-    """RAG chunk paired with its computed embedding vector."""
+    """RAG chunk paired with its computed embedding vector and sparse features."""
 
     chunk: RAGChunk = Field(..., description="Source RAG chunk.")
     embedding: List[float] = Field(..., description="Embedding vector.")
+    entities: List[str] = Field(default_factory=list, description="Canonical entities extracted from the chunk.")
+    fts_terms: List[str] = Field(default_factory=list, description="Normalized FTS terms extracted from the chunk.")
     token_count: Optional[int] = Field(default=None, description="Optional token count.")
 
 

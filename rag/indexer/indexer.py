@@ -2,7 +2,7 @@
 
 import logging
 import pathlib
-from typing import List
+from typing import List, Optional
 
 try:
     from app.core.config import settings
@@ -10,6 +10,7 @@ except ModuleNotFoundError:
     from app.app.core.config import settings
 
 from rag.core.embedder.base import BaseEmbedder
+from rag.core.parsing import QueryParser
 from rag.core.repository.rag_repository import RAGRepository
 from rag.indexer.chunking.chunker import RAGChunker
 from rag.indexer.discovery.discovery import discover_files
@@ -28,11 +29,13 @@ class RAGIndexer:
         rag_repository: RAGRepository,
         rag_chunker: RAGChunker,
         rag_embedder: BaseEmbedder,
+        rag_parser: Optional[QueryParser] = None,
         batch_size: int = settings.RAG_BATCH_SIZE,
     ):
         self._rag_repository = rag_repository
         self._rag_chunker = rag_chunker
         self._rag_embedder = rag_embedder
+        self._rag_parser = rag_parser or QueryParser()
         self._batch_size = batch_size
 
     async def index_documents(self) -> None:
@@ -65,7 +68,7 @@ class RAGIndexer:
         )
 
     async def _process_batch(self, file_paths: List[pathlib.Path]) -> tuple[int, int]:
-        """Parse, chunk, embed and store a batch of files."""
+        """Parse, chunk, extract sparse features, embed, and store a batch of files."""
         # 1. Parse all files of the batch
         documents: List[RAGDocument] = []
         for file_path in file_paths:
@@ -81,12 +84,19 @@ class RAGIndexer:
         chunks = self._rag_chunker.chunk_documents(documents)
         logger.info(f"Created {len(chunks)} chunks from {len(documents)} documents; generating embeddings...")
 
-        # 3. Embed all chunks in a single call
+        # 3. Embed all chunks and extract canonical entities + FTS terms
         embeddings = await self._rag_embedder.embed_texts([chunk.text for chunk in chunks])
-        embedded_chunks = [
-            EmbeddedRAGChunk(chunk=chunk, embedding=embedding)
-            for chunk, embedding in zip(chunks, embeddings, strict=True)
-        ]
+        embedded_chunks: List[EmbeddedRAGChunk] = []
+        for chunk, embedding in zip(chunks, embeddings, strict=True):
+            entities, fts_terms = self._rag_parser.parse_chunk(chunk.text)
+            embedded_chunks.append(
+                EmbeddedRAGChunk(
+                    chunk=chunk,
+                    embedding=embedding,
+                    entities=entities,
+                    fts_terms=fts_terms,
+                )
+            )
 
         # 4. Store documents and chunks in a single call
         await self._rag_repository.upsert_documents(documents, embedded_chunks)
@@ -117,6 +127,7 @@ async def run_indexing() -> None:
                 rag_repository=RAGRepository(uow.session),
                 rag_chunker=RAGChunker(),
                 rag_embedder=GeminiEmbedder(),
+                rag_parser=QueryParser(),
             )
             await indexer.index_documents()
     finally:
