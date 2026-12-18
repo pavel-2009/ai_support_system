@@ -1,0 +1,63 @@
+"""Entry-point query parser for the RAG search service."""
+
+import re
+from typing import Optional, Sequence
+
+from rag.schemas import ParsedQuery, SearchQuery
+from rag.search_service.parsing.entity_extractor import EntityExtractor
+from rag.search_service.parsing.fts_extractor import FTSExtractor
+
+_WHITESPACE_RE = re.compile(r"\s+")
+_GREETING_PREFIX_RE = re.compile(
+    r"^\s*(?:здравствуйте|привет|добр(?:ый|ое|ого)\s+(?:день|утро|вечер|времени\s+суток))[!,.:\s-]*",
+    re.IGNORECASE,
+)
+_POLITE_PREFIX_RE = re.compile(
+    r"^\s*(?:подскажите(?:\s*,?\s*пожалуйста)?|пожалуйста)[!,.:\s-]*",
+    re.IGNORECASE,
+)
+_DENSE_MASKS = (
+    (re.compile(r"\b(cp_(?:live|test|mgmt)_)([A-Za-z0-9]+)\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\b(whsec_)([0-9a-fA-F]+)\b", re.IGNORECASE), r"\1"),
+    (re.compile(r"\bws_[0-9A-Za-z]{10,}\b"), "ws_<ulid>"),
+)
+
+
+class QueryParser:
+    """Parses raw ``SearchQuery`` into a structured ``ParsedQuery``."""
+
+    def __init__(
+        self,
+        entity_extractor: Optional[EntityExtractor] = None,
+        fts_extractor: Optional[FTSExtractor] = None,
+    ) -> None:
+        self._entity_extractor = entity_extractor or EntityExtractor()
+        self._fts_extractor = fts_extractor or FTSExtractor(morph=self._entity_extractor._morph)
+
+    @staticmethod
+    def _build_dense_text(raw_text: str, entities: Sequence[str]) -> str:
+        cleaned = _GREETING_PREFIX_RE.sub("", raw_text)
+        cleaned = _POLITE_PREFIX_RE.sub("", cleaned)
+        for pattern, replacement in _DENSE_MASKS:
+            cleaned = pattern.sub(replacement, cleaned)
+        cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip() or raw_text.strip()
+
+        lowered = cleaned.lower()
+        missing = [entity for entity in entities if entity.lower() not in lowered]
+        if missing:
+            return f"{cleaned} [{', '.join(missing)}]"
+        return cleaned
+
+    def parse(self, query: SearchQuery) -> ParsedQuery:
+        """Extract entities, FTS terms, and cleaned dense text from a search query."""
+        entities = self._entity_extractor.extract_entities(query.text)
+        fts_terms = self._fts_extractor.extract_terms(query.text, entities=entities)
+        dense_text = self._build_dense_text(query.text, entities)
+
+        return ParsedQuery(
+            raw_text=query.text,
+            dense_text=dense_text,
+            fts_terms=fts_terms,
+            entities=entities,
+            top_k=query.top_k,
+        )
