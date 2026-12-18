@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     RAG_BATCH_SIZE: int = 50
     RAG_EMBEDDING_MODEL: str = "gemini-embedding-2"
     RAG_EMBEDDING_DIM: int = 768
+    RAG_ENTITIES_PATH: pathlib.Path = pathlib.Path("knowledge_base/entities")
 
     # === AI ===
     LLM_BASE_URL: str = "http://localhost:11434/v1"
