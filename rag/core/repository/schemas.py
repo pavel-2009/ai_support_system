@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import List
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 try:
@@ -19,6 +19,8 @@ except ModuleNotFoundError:
 
 JSONBCompat = JSON().with_variant(JSONB(), "postgresql")
 VectorCompat = Vector(settings.RAG_EMBEDDING_DIM).with_variant(JSON(), "sqlite")
+EntitiesCompat = JSON().with_variant(ARRAY(Text()), "postgresql")
+TSVectorCompat = Text().with_variant(TSVECTOR(), "postgresql")
 
 
 class RAGDocument(Base):
@@ -46,7 +48,11 @@ class RAGDocument(Base):
 
 class RAGChunk(Base):
     __tablename__ = "rag_chunks"
-    __table_args__ = (UniqueConstraint("document_id", "chunk_index", name="uq_rag_chunks_doc_idx"),)
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index", name="uq_rag_chunks_doc_idx"),
+        Index("ix_rag_chunks_entities_gin", "entities", postgresql_using="gin"),
+        Index("ix_rag_chunks_fts_vector_gin", "fts_vector", postgresql_using="gin"),
+    )
 
     id: Mapped[str] = mapped_column(String(192), primary_key=True)
     document_id: Mapped[str] = mapped_column(
@@ -58,6 +64,8 @@ class RAGChunk(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding: Mapped[list[float]] = mapped_column(VectorCompat, nullable=False)
+    entities: Mapped[list[str]] = mapped_column(EntitiesCompat, default=list, nullable=False)
+    fts_vector: Mapped[str] = mapped_column(TSVectorCompat, default="", nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSONBCompat, default=dict, nullable=False)
 
     document: Mapped["RAGDocument"] = relationship(back_populates="chunks")

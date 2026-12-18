@@ -5,7 +5,7 @@ import pathlib
 from typing import Dict, Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -128,6 +128,7 @@ class RAGRepository:
             return deleted_count, 0
 
         # 3. Insert new chunks
+        is_sqlite = self.session.get_bind().dialect.name == "sqlite"
         rows = []
         doc_chunk_counters: Dict[str, int] = {}
         for item in chunks:
@@ -135,6 +136,7 @@ class RAGRepository:
             document_id = doc_id_map[source_chunk.document_id]
             doc_chunk_idx = doc_chunk_counters.get(document_id, 0)
             doc_chunk_counters[document_id] = doc_chunk_idx + 1
+            fts_text = " ".join(item.fts_terms)
 
             rows.append(
                 {
@@ -144,6 +146,12 @@ class RAGRepository:
                     "content": source_chunk.text,
                     "token_count": item.token_count,
                     "embedding": list(item.embedding),
+                    "entities": list(item.entities),
+                    "fts_vector": (
+                        fts_text
+                        if is_sqlite
+                        else func.to_tsvector(literal_column("'simple'"), fts_text)
+                    ),
                     "metadata_json": {
                         **source_chunk.metadata,
                         "block_id": source_chunk.block_id,
