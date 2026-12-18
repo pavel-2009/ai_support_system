@@ -40,3 +40,19 @@ class RAGDocument(BaseModel):
     path: Path = Field(..., description="Document path.")
     blocks: List[RAGBlock] = Field(..., description="List of blocks.")
     metadata: Dict[str, Any] = Field(..., description="Document metadata.")
+
+
+# Search service
+
+class SearchQuery(BaseModel):
+    """Search query."""
+    text: str = Field(..., description="Search query.")
+    top_k: int = Field(..., description="Top K results.")
+
+
+class ParsedQuery(BaseModel):
+    """Parsed search query"""
+    text: str = Field(..., description="Search query.")
+    entities: List[str] = Field(default_factory=list, description="Entities extracted from the query.")
+    categories: List[str] = Field(default_factory=list, description="Categories extracted from the query.")
+    top_k: int = Field(default=5, description="Top K results.")
