@@ -15,8 +15,9 @@ try:
 except ModuleNotFoundError:
     from app.app.core.config import settings
 
-from rag.core.repository.schemas import RAGChunk, RAGDocument
-from rag.schemas import EmbeddedRAGChunk, RAGDocument as IndexerRAGDocument
+from rag.core.repository.models import RAGChunk, RAGDocument
+from rag.schemas.chunk import EmbeddedRAGChunk
+from rag.schemas.document import RAGDocument as IndexerRAGDocument
 
 
 def _normalize_source_path(path: pathlib.Path | str) -> str:

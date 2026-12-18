@@ -7,7 +7,7 @@ import uuid
 
 from rag.exceptions import RAGParseError
 from rag.indexer.parsers.base import RAGParser, format_structured_block
-from rag.schemas import RAGBlock, RAGDocument
+from rag.schemas.document import RAGBlock, RAGDocument
 
 _CHUNK_SIZE = 3
 

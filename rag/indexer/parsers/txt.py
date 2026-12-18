@@ -6,7 +6,7 @@ from typing import List, Optional, Tuple
 import uuid
 
 from rag.indexer.parsers.base import RAGParser, normalize_text_for_bge
-from rag.schemas import RAGBlock, RAGDocument
+from rag.schemas.document import RAGBlock, RAGDocument
 
 _TXT_HEADER_RE = re.compile(r"^(\d+\.\s*\S.*)$")
 

@@ -7,7 +7,7 @@ from typing import Any, List
 import uuid
 
 from rag.exceptions import RAGParseError
-from rag.schemas import RAGBlock, RAGDocument
+from rag.schemas.document import RAGBlock, RAGDocument
 
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _SECTION_NAME_KEYS = ("error_code", "schema_id", "id", "title", "name")

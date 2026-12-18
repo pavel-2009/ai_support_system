@@ -7,7 +7,7 @@ import uuid
 from markdown_it import MarkdownIt
 
 from rag.indexer.parsers.base import RAGParser, normalize_text_for_bge
-from rag.schemas import RAGBlock, RAGDocument
+from rag.schemas.document import RAGBlock, RAGDocument
 
 _MD = MarkdownIt()
 

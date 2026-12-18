@@ -15,7 +15,8 @@ from rag.core.repository.rag_repository import RAGRepository
 from rag.indexer.chunking.chunker import RAGChunker
 from rag.indexer.discovery.discovery import discover_files
 from rag.indexer.parsers.parser import parse_file
-from rag.schemas import EmbeddedRAGChunk, RAGDocument
+from rag.schemas.chunk import EmbeddedRAGChunk
+from rag.schemas.document import RAGDocument
 
 
 logger = logging.getLogger(__name__)

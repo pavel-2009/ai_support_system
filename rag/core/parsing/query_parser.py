@@ -5,7 +5,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from rag.core.parsing.entity_extractor import EntityExtractor
 from rag.core.parsing.fts_extractor import FTSExtractor
-from rag.schemas import ParsedQuery, SearchQuery
+from rag.schemas.search import ParsedQuery, SearchQuery
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _GREETING_PREFIX_RE = re.compile(

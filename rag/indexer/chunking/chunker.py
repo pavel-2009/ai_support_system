@@ -4,7 +4,8 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from typing import List
 
-from rag.schemas import RAGChunk, RAGDocument
+from rag.schemas.chunk import RAGChunk
+from rag.schemas.document import RAGDocument
 
 
 class RAGChunker:

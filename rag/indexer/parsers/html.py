@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup, Tag
 
 from rag.exceptions import RAGParseError
 from rag.indexer.parsers.base import RAGParser, normalize_text_for_bge
-from rag.schemas import RAGBlock, RAGDocument
+from rag.schemas.document import RAGBlock, RAGDocument
 
 _NOISE_TAGS = ("script", "style", "nav", "header", "footer", "aside", "noscript")
 

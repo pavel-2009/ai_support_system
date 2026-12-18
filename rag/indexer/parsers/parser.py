@@ -12,7 +12,7 @@ from rag.indexer.parsers.md import MDParser
 from rag.indexer.parsers.toml import TOMLParser
 from rag.indexer.parsers.txt import TXTParser
 from rag.indexer.parsers.yaml import YAMLParser
-from rag.schemas import RAGDocument
+from rag.schemas.document import RAGDocument
 
 _YAML_PARSER = YAMLParser()
 _HTML_PARSER = HTMLParser()

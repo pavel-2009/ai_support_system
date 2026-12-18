@@ -25,7 +25,7 @@ from app.models.conversation import (  # noqa: F401
     Priority,
     Status,
 )
-from rag.core.repository.schemas import RAGChunk, RAGDocument  # noqa: F401
+from rag.core.repository.models import RAGChunk, RAGDocument  # noqa: F401
 
 config = context.config
 
