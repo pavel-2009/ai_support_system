@@ -48,16 +48,23 @@ class QueryParser:
             return f"{cleaned} [{', '.join(missing)}]"
         return cleaned
 
-    def parse(self, query: SearchQuery) -> ParsedQuery:
-        """Extract entities, FTS terms, and cleaned dense text from a search query."""
-        entities = self._entity_extractor.extract_entities(query.text)
-        fts_terms = self._fts_extractor.extract_terms(query.text, entities=entities)
-        dense_text = self._build_dense_text(query.text, entities)
+    def parse(self, query: SearchQuery | str, top_k: int = 5) -> ParsedQuery:
+        """Extract entities, FTS terms, and cleaned dense text from a search query or raw string."""
+        if isinstance(query, str):
+            raw_text = query
+            resolved_top_k = top_k
+        else:
+            raw_text = query.text
+            resolved_top_k = query.top_k
+
+        entities = self._entity_extractor.extract_entities(raw_text)
+        fts_terms = self._fts_extractor.extract_terms(raw_text, entities=entities)
+        dense_text = self._build_dense_text(raw_text, entities)
 
         return ParsedQuery(
-            raw_text=query.text,
+            raw_text=raw_text,
             dense_text=dense_text,
             fts_terms=fts_terms,
             entities=entities,
-            top_k=query.top_k,
+            top_k=resolved_top_k,
         )
