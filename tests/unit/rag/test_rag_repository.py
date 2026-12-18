@@ -140,3 +140,55 @@ async def test_upsert_documents_batch_replaces_chunks_per_document(
 async def test_upsert_documents_empty_batch_is_noop(async_session: AsyncSession) -> None:
     repo = RAGRepository(async_session)
     assert await repo.upsert_documents([], []) == (0, 0)
+
+
+async def test_indexer_extracts_and_persists_chunk_entities_and_fts(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    from rag.core.embedder.base import BaseEmbedder
+    from rag.core.parsing import QueryParser
+    from rag.indexer.chunking.chunker import RAGChunker
+    from rag.indexer.indexer import RAGIndexer
+
+    class _FakeEmbedder(BaseEmbedder):
+        @property
+        def dimension(self) -> int:
+            return 768
+
+        async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            return [[0.25] + [0.0] * 767 for _ in texts]
+
+        async def embed_query(self, text: str) -> list[float]:
+            return [0.25] + [0.0] * 767
+
+    doc_file = tmp_path / "billing.md"
+    doc_file.write_text(
+        "# Лимиты\nНа стартере с песочничным ключом cp_test_ действует ошибка 429 ERR_SANDBOX_DAILY_CAP.",
+        encoding="utf-8",
+    )
+
+    repo = RAGRepository(async_session)
+    indexer = RAGIndexer(
+        rag_repository=repo,
+        rag_chunker=RAGChunker(),
+        rag_embedder=_FakeEmbedder(),
+        rag_parser=QueryParser(),
+    )
+
+    docs_count, chunks_count = await indexer._process_batch([doc_file])
+    assert (docs_count, chunks_count) == (1, 1)
+
+    saved_doc = await repo.get_document_by_path(doc_file)
+    assert saved_doc is not None
+
+    stored_chunk = (
+        await async_session.execute(
+            select(RAGChunk).where(RAGChunk.document_id == saved_doc.id)
+        )
+    ).scalar_one()
+
+    assert stored_chunk.entities == ["Starter", "cp_test_", "ERR_SANDBOX_DAILY_CAP"]
+    assert "стартер" in stored_chunk.fts_vector
+    assert "песочничный" in stored_chunk.fts_vector
+    assert "err_sandbox_daily_cap" in stored_chunk.fts_vector

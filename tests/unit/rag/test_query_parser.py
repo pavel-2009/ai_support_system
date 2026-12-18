@@ -1,7 +1,7 @@
 import pytest
 
+from rag.core.parsing import EntityExtractor, FTSExtractor, QueryParser
 from rag.schemas import SearchQuery
-from rag.search_service.parsing import EntityExtractor, FTSExtractor, QueryParser
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +44,17 @@ def test_fts_extractor_lemmatizes_masks_secrets_and_unpacks_entities() -> None:
     assert "cp_live_abcd123456" not in terms
     assert "key_id" not in terms
     assert {"ключ", "cp_live_", "ошибка", "429", "ротация", "post", "v2", "keys", "rotate"}.issubset(set(terms))
+
+
+def test_query_parser_parse_chunk_preserves_term_frequencies(parser: QueryParser) -> None:
+    chunk_text = "Песочничный ключ на стартере: ключ ограничен лимитом 50 RPS."
+
+    entities, fts_terms = parser.parse_chunk(chunk_text)
+
+    assert entities == ["cp_test_", "Starter"]
+    assert fts_terms.count("ключ") == 2
+    assert "cp_test_" in fts_terms
+    assert "starter" in fts_terms
 
 
 def test_query_parser_supports_search_query_and_raw_string(parser: QueryParser) -> None:
