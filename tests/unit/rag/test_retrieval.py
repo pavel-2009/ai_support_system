@@ -45,7 +45,7 @@ def retrieval(
     return RAGRetrieval(
         query_parser=mock_query_parser,
         embedder=mock_embedder,
-        rag_repository=mock_rag_repository,
+        repository=mock_rag_repository,
     )
 
 
