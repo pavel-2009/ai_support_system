@@ -7,6 +7,9 @@ down:
 test:
 		pytest tests --cov=. --cov-report=term-missing
 
+test-rag:
+		pytest tests/unit/rag
+
 m='short fix'
 commit:
 		git add .
