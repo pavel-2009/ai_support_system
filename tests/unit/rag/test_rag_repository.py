@@ -192,3 +192,61 @@ async def test_indexer_extracts_and_persists_chunk_entities_and_fts(
     assert "стартер" in stored_chunk.fts_vector
     assert "песочничный" in stored_chunk.fts_vector
     assert "err_sandbox_daily_cap" in stored_chunk.fts_vector
+
+
+async def test_search_returns_top_k_chunks(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
+    doc = _sample_indexer_doc(doc_id="doc-search", path=tmp_path / "search.md")
+    chunks = _sample_embedded_chunks("doc-search", ["c1", "c2", "c3", "c4", "c5"])
+    await repo.upsert_documents([doc], chunks)
+
+    query_vec = [1.0] + [0.0] * 767
+    results = await repo.search(query_vec, top_k=3)
+
+    assert len(results) == 3
+
+
+async def test_search_returns_all_when_top_k_exceeds_count(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
+    doc = _sample_indexer_doc(doc_id="doc-few", path=tmp_path / "few.md")
+    chunks = _sample_embedded_chunks("doc-few", ["c1", "c2"])
+    await repo.upsert_documents([doc], chunks)
+
+    query_vec = [1.0] + [0.0] * 767
+    results = await repo.search(query_vec, top_k=10)
+
+    assert len(results) == 2
+
+
+async def test_search_returns_empty_list_when_no_chunks(async_session: AsyncSession) -> None:
+    repo = RAGRepository(async_session)
+    query_vec = [1.0] + [0.0] * 767
+
+    results = await repo.search(query_vec, top_k=5)
+
+    assert results == []
+
+
+@pytest.mark.parametrize("invalid_top_k", [0, -1])
+async def test_search_raises_on_invalid_top_k(
+    async_session: AsyncSession,
+    invalid_top_k: int,
+) -> None:
+    repo = RAGRepository(async_session)
+    query_vec = [1.0] + [0.0] * 767
+
+    with pytest.raises(ValueError):
+        await repo.search(query_vec, top_k=invalid_top_k)
+
+
+async def test_search_raises_on_empty_embedding(async_session: AsyncSession) -> None:
+    repo = RAGRepository(async_session)
+
+    with pytest.raises(ValueError):
+        await repo.search([], top_k=5)
