@@ -16,8 +16,7 @@ except ModuleNotFoundError:
     from app.app.core.config import settings
 
 from rag.core.repository.models import RAGChunk, RAGDocument
-from rag.schemas.chunk import EmbeddedRAGChunk
-from rag.schemas.document import RAGDocument as IndexerRAGDocument
+from rag.schemas import EmbeddedRAGChunk, RetrievedChunk, RAGDocument as IndexerRAGDocument
 
 
 def _normalize_source_path(path: pathlib.Path | str) -> str:
@@ -165,3 +164,13 @@ class RAGRepository:
         await self.session.execute(self._dialect_insert(RAGChunk).values(rows))
         await self.session.flush()
         return deleted_count, len(rows)
+
+
+    async def search(self, query_embedding: list[float], top_k: int) -> list[RetrievedChunk]:
+        """Search similar vectors using hybrid search"""
+        if not query_embedding:
+            raise ValueError("Query embedding cannot be empty")
+        if top_k <= 0:
+            raise ValueError("Top k must be positive")
+        
+        
