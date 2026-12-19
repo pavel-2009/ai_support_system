@@ -9,6 +9,19 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     services:
+      postgres:
+        image: pgvector/pgvector:pg13
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: ai_support_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ai_support_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
       # Redis is started as a native service container to avoid external action dependencies.
       redis:
         image: redis:7-alpine
@@ -89,7 +102,8 @@ jobs:
 
       - name: Run tests with coverage
         env:
-          DATABASE_URL: sqlite+aiosqlite:///./app.db
+          DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/ai_support_test
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:password@localhost:5432/ai_support_test
           JWT_SECRET_KEY: test-secret-key
           PYTHONPATH: ..:.
         run: |

@@ -116,7 +116,7 @@ def configure_logging() -> None:
         handler.setFormatter(formatter)
         root_logger.addHandler(handler)
 
-    for name in ("sqlalchemy.engine", "sqlalchemy.pool", "aiosqlite"):
+    for name in ("sqlalchemy.engine", "sqlalchemy.pool", "asyncpg"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):

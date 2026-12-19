@@ -4,10 +4,13 @@ up:
 down:
 		docker compose down
 
-test:
+test-db:
+		docker compose up -d --wait postgres
+
+test: test-db
 		pytest tests --cov=. --cov-report=term-missing
 
-test-rag:
+test-rag: test-db
 		pytest tests/unit/rag
 
 m='short fix'

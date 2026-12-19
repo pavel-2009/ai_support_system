@@ -98,12 +98,9 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection) -> None:
     """Configure Alembic and run migrations on a synchronous connection."""
-    render_as_batch = connection.dialect.name == "sqlite"
-
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        render_as_batch=render_as_batch,
         render_item=render_item,
         process_revision_directives=process_revision_directives,
     )

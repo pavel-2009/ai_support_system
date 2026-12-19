@@ -20,18 +20,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Add canonical entities array and FTS tsvector columns with GIN indexes to rag_chunks."""
-    bind = op.get_bind()
-    is_postgres = bind.dialect.name == "postgresql"
-
-    entities_default = sa.text("'{}'::text[]") if is_postgres else sa.text("'[]'")
-    fts_default = sa.text("''::tsvector") if is_postgres else sa.text("''")
-
     op.add_column(
         "rag_chunks",
         sa.Column(
             "entities",
-            sa.JSON().with_variant(postgresql.ARRAY(sa.Text()), "postgresql"),
-            server_default=entities_default,
+            postgresql.ARRAY(sa.Text()),
+            server_default=sa.text("'{}'::text[]"),
             nullable=False,
         ),
     )
@@ -39,8 +33,8 @@ def upgrade() -> None:
         "rag_chunks",
         sa.Column(
             "fts_vector",
-            sa.Text().with_variant(postgresql.TSVECTOR(), "postgresql"),
-            server_default=fts_default,
+            postgresql.TSVECTOR(),
+            server_default=sa.text("''::tsvector"),
             nullable=False,
         ),
     )

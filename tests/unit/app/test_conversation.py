@@ -416,6 +416,8 @@ class TestConversationRouter:
             convs = await repo.list_conversations(user_id_filter=owner_user.id, limit=10, offset=0)
             for conv in convs:
                 await state_machine.escalate(conv.id)
+            # HTTP-запросы идут в отдельных сессиях, поэтому изменения нужно закоммитить.
+            await async_session.commit()
 
         asyncio.run(get_and_update())
 

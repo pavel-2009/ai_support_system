@@ -1,6 +1,5 @@
 """Базовая конфигурация приложения."""
 
-import os
 import pathlib
 
 from dotenv import load_dotenv
@@ -31,11 +30,8 @@ class Settings(BaseSettings):
     LOG_BACKUP_COUNT: int = 5
 
     # === Database ===
-    # Если тесты запускаются в CI, используем SQLite, иначе - PostgreSQL.
-    if os.getenv("CI") == "true":
-        DATABASE_URL: str = "sqlite+aiosqlite:///./app.db"
-    else:
-        DATABASE_URL: str = "postgresql+asyncpg://postgres:password@postgres:5432/mydatabase"
+    # Только PostgreSQL (pgvector). Переопределяется переменной окружения DATABASE_URL.
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:password@postgres:5432/mydatabase"
 
     # === JWT ===
     JWT_SECRET_KEY: str = "change-me-to-a-long-random-secret-key-with-at-least-32-bytes"

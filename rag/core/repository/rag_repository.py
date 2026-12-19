@@ -1,7 +1,6 @@
 """RAG repository for indexing documents and chunks."""
 
 import hashlib
-import math
 import pathlib
 import re
 from typing import Dict, Optional, Sequence, Tuple
@@ -9,7 +8,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import Float, Text, cast, delete, func, literal, literal_column, select, union_all
 from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -71,18 +69,6 @@ def _build_tsquery_string(fts_terms: Sequence[str]) -> str:
     return " | ".join(tokens)
 
 
-def _cosine_distance(a: Sequence[float], b: Sequence[float]) -> float:
-    """Compute cosine distance (1 - cosine_similarity) for SQLite fallback search."""
-    if not a or not b or len(a) != len(b):
-        return 1.0
-    dot = sum(x * y for x, y in zip(a, b))
-    norm_a = math.sqrt(sum(x * x for x in a))
-    norm_b = math.sqrt(sum(y * y for y in b))
-    if norm_a == 0.0 or norm_b == 0.0:
-        return 1.0
-    return 1.0 - (dot / (norm_a * norm_b))
-
-
 def _orm_chunk_to_schema(row: RAGChunk) -> SchemaRAGChunk:
     """Convert an ORM RAGChunk row to the Pydantic RAGChunk schema."""
     metadata = dict(row.metadata_json or {})
@@ -101,11 +87,6 @@ class RAGRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
-
-    def _dialect_insert(self, model):
-        if self.session.get_bind().dialect.name == "sqlite":
-            return sqlite_insert(model)
-        return pg_insert(model)
 
     async def get_document_by_path(self, path: pathlib.Path | str) -> Optional[RAGDocument]:
         """Return persisted RAGDocument by source path, or None if not indexed."""
@@ -145,7 +126,7 @@ class RAGRepository:
                 }
             )
 
-        insert_stmt = self._dialect_insert(RAGDocument).values(doc_rows)
+        insert_stmt = pg_insert(RAGDocument).values(doc_rows)
         result = await self.session.execute(
             insert_stmt.on_conflict_do_update(
                 index_elements=[RAGDocument.source_path],
@@ -177,7 +158,6 @@ class RAGRepository:
             return deleted_count, 0
 
         # 3. Insert new chunks
-        is_sqlite = self.session.get_bind().dialect.name == "sqlite"
         rows = []
         doc_chunk_counters: Dict[str, int] = {}
         for item in chunks:
@@ -196,11 +176,7 @@ class RAGRepository:
                     "token_count": item.token_count,
                     "embedding": list(item.embedding),
                     "entities": list(item.entities),
-                    "fts_vector": (
-                        fts_text
-                        if is_sqlite
-                        else func.to_tsvector(literal_column("'simple'"), fts_text)
-                    ),
+                    "fts_vector": func.to_tsvector(literal_column("'simple'"), fts_text),
                     "metadata_json": {
                         **source_chunk.metadata,
                         "block_id": source_chunk.block_id,
@@ -210,10 +186,9 @@ class RAGRepository:
                 }
             )
 
-        await self.session.execute(self._dialect_insert(RAGChunk).values(rows))
+        await self.session.execute(pg_insert(RAGChunk).values(rows))
         await self.session.flush()
         return deleted_count, len(rows)
-
 
     @staticmethod
     def build_hybrid_search_query(
@@ -273,7 +248,7 @@ class RAGRepository:
         # 3. Entity overlap branch (PostgreSQL text[] GIN index)
         unique_entities = list(dict.fromkeys(e for e in query.entities if e))
         if unique_entities:
-            entities_param = cast(literal(unique_entities), ARRAY(Text()))
+            entities_param = cast(literal(unique_entities, type_=ARRAY(Text())), ARRAY(Text()))
             entity_elem = func.unnest(RAGChunk.entities).table_valued("val")
             entity_match_count = (
                 select(func.count())
@@ -316,65 +291,6 @@ class RAGRepository:
             .limit(query.top_k)
         )
 
-    async def _search_sqlite(
-        self,
-        query: ParsedQuery,
-        query_embedding: Sequence[float],
-        *,
-        candidates_k: int,
-        rrf_k: int,
-        dense_weight: float,
-        fts_weight: float,
-        entity_weight: float,
-    ) -> list[RetrievedChunk]:
-        """In-memory RRF fallback for SQLite unit tests."""
-        rows = (await self.session.execute(select(RAGChunk))).scalars().all()
-        if not rows:
-            return []
-
-        by_id = {row.id: row for row in rows}
-        scores: Dict[str, float] = {}
-
-        # 1. Dense ranking
-        dense_ranked = sorted(
-            rows,
-            key=lambda row: _cosine_distance(row.embedding or [], query_embedding),
-        )[:candidates_k]
-        for rnk, row in enumerate(dense_ranked, start=1):
-            scores[row.id] = scores.get(row.id, 0.0) + dense_weight / (rrf_k + rnk)
-
-        # 2. FTS term overlap ranking
-        query_terms = {t.lower() for t in query.fts_terms if t}
-        if query_terms:
-            fts_scored = []
-            for row in rows:
-                chunk_terms = set((row.fts_vector or "").lower().split())
-                overlap = len(query_terms & chunk_terms)
-                if overlap > 0:
-                    fts_scored.append((overlap, row.id))
-            fts_scored.sort(key=lambda item: item[0], reverse=True)
-            for rnk, (_, chunk_id) in enumerate(fts_scored[:candidates_k], start=1):
-                scores[chunk_id] = scores.get(chunk_id, 0.0) + fts_weight / (rrf_k + rnk)
-
-        # 3. Entity overlap ranking
-        query_entities = {e for e in query.entities if e}
-        if query_entities:
-            entity_scored = []
-            for row in rows:
-                chunk_entities = set(row.entities or [])
-                overlap = len(query_entities & chunk_entities)
-                if overlap > 0:
-                    entity_scored.append((overlap, row.id))
-            entity_scored.sort(key=lambda item: item[0], reverse=True)
-            for rnk, (_, chunk_id) in enumerate(entity_scored[:candidates_k], start=1):
-                scores[chunk_id] = scores.get(chunk_id, 0.0) + entity_weight / (rrf_k + rnk)
-
-        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[: query.top_k]
-        return [
-            RetrievedChunk(chunk=_orm_chunk_to_schema(by_id[chunk_id]), score=score)
-            for chunk_id, score in ranked
-        ]
-
     async def search(
         self,
         query: ParsedQuery,
@@ -394,17 +310,6 @@ class RAGRepository:
             raise ValueError("rrf_k must be positive")
 
         candidates_k = max(query.top_k * 4, 20)
-
-        if self.session.get_bind().dialect.name == "sqlite":
-            return await self._search_sqlite(
-                query,
-                query_embedding,
-                candidates_k=candidates_k,
-                rrf_k=rrf_k,
-                dense_weight=dense_weight,
-                fts_weight=fts_weight,
-                entity_weight=entity_weight,
-            )
 
         stmt = self.build_hybrid_search_query(
             query,
