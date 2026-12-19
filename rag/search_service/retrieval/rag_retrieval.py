@@ -2,6 +2,7 @@
 
 from rag.core.parsing import QueryParser
 from rag.core.embedder import BaseEmbedder, GeminiEmbedder
+from rag.core.repository import RAGRepository
 
 
 class RAGRetrieval:
@@ -11,5 +12,8 @@ class RAGRetrieval:
         self,
         query_parser: QueryParser,
         embedder: BaseEmbedder,
-        vector_search: 
-    )
+        repository: RAGRepository
+    ) -> None:
+        self.query_parser = query_parser
+        self.embedder = embedder
+        self.repository = repository
