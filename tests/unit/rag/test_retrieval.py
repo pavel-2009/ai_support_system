@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from rag.exceptions import RAGException
-from rag.schemas import ParsedQuery, RetrievedChunk, RetrievedDocument, SearchQuery
+from rag.schemas import ParsedQuery, RetrievedChunk, SearchQuery
 from rag.search_service.retrieval import RAGRetrieval
 
 
