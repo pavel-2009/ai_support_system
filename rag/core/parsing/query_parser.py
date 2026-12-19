@@ -54,14 +54,14 @@ class QueryParser:
         fts_terms = self._fts_extractor.extract_terms(text, entities=entities, unique=False)
         return entities, fts_terms
 
-    def parse(self, query: SearchQuery | str, top_k: int = 5) -> ParsedQuery:
+    def parse(self, search_query: SearchQuery | str, top_k: int = 5) -> ParsedQuery:
         """Extract entities, FTS terms, and cleaned dense text from a search query or raw string."""
-        if isinstance(query, str):
-            raw_text = query
+        if isinstance(search_query, str):
+            raw_text = search_query
             resolved_top_k = top_k
         else:
-            raw_text = query.text
-            resolved_top_k = query.top_k
+            raw_text = search_query.text
+            resolved_top_k = search_query.top_k
 
         entities = self._entity_extractor.extract_entities(raw_text)
         fts_terms = self._fts_extractor.extract_terms(raw_text, entities=entities, unique=True)

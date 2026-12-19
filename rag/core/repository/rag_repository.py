@@ -192,7 +192,7 @@ class RAGRepository:
 
     @staticmethod
     def build_hybrid_search_query(
-        query: ParsedQuery,
+        parsed_query: ParsedQuery,
         query_embedding: Sequence[float],
         *,
         candidates_k: Optional[int] = None,
@@ -202,7 +202,7 @@ class RAGRepository:
         entity_weight: float = 1.0,
     ) -> Select:
         """Build a PostgreSQL hybrid search query fusing dense, FTS, and entity rankings via RRF."""
-        limit_k = candidates_k if candidates_k is not None else max(query.top_k * 4, 20)
+        limit_k = candidates_k if candidates_k is not None else max(parsed_query.top_k * 4, 20)
         embedding_list = list(query_embedding)
 
         # 1. Dense vector branch (pgvector cosine distance)
@@ -224,7 +224,7 @@ class RAGRepository:
         ]
 
         # 2. Full-text search branch (PostgreSQL tsvector + ts_rank_cd)
-        tsquery_str = _build_tsquery_string(query.fts_terms)
+        tsquery_str = _build_tsquery_string(parsed_query.fts_terms)
         if tsquery_str:
             ts_query = func.to_tsquery(literal_column("'simple'"), tsquery_str)
             fts_rank_expr = func.ts_rank_cd(RAGChunk.fts_vector, ts_query)
@@ -246,7 +246,7 @@ class RAGRepository:
             )
 
         # 3. Entity overlap branch (PostgreSQL text[] GIN index)
-        unique_entities = list(dict.fromkeys(e for e in query.entities if e))
+        unique_entities = list(dict.fromkeys(e for e in parsed_query.entities if e))
         if unique_entities:
             entities_param = cast(literal(unique_entities, type_=ARRAY(Text())), ARRAY(Text()))
             entity_elem = func.unnest(RAGChunk.entities).table_valued("val")
@@ -288,12 +288,12 @@ class RAGRepository:
             select(RAGChunk, fused_cte.c.score.label("score"))
             .join(fused_cte, RAGChunk.id == fused_cte.c.id)
             .order_by(fused_cte.c.score.desc())
-            .limit(query.top_k)
+            .limit(parsed_query.top_k)
         )
 
     async def search(
         self,
-        query: ParsedQuery,
+        parsed_query: ParsedQuery,
         query_embedding: Sequence[float],
         *,
         rrf_k: int = 60,
@@ -304,16 +304,16 @@ class RAGRepository:
         """Search chunks using hybrid RRF across dense embeddings, FTS vector, and entities."""
         if not query_embedding:
             raise ValueError("Query embedding cannot be empty")
-        if query.top_k <= 0:
+        if parsed_query.top_k <= 0:
             raise ValueError("Top k must be positive")
         if rrf_k <= 0:
             raise ValueError("rrf_k must be positive")
 
-        candidates_k = max(query.top_k * 4, 20)
+        candidates_k = max(parsed_query.top_k * 4, 20)
 
         stmt = self.build_hybrid_search_query(
-            query,
-            query_embedding,
+            parsed_query=parsed_query,
+            query_embedding=query_embedding,
             candidates_k=candidates_k,
             rrf_k=rrf_k,
             dense_weight=dense_weight,
