@@ -8,10 +8,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from rag.core.repository import RAGChunk, RAGRepository
 from rag.schemas import (
     EmbeddedRAGChunk,
+    ParsedQuery,
     RAGBlock,
     RAGChunk as IndexerRAGChunk,
     RAGDocument as IndexerRAGDocument,
 )
+
+
+def _sample_parsed_query(
+    top_k: int = 5,
+    fts_terms: list[str] | None = None,
+    entities: list[str] | None = None,
+) -> ParsedQuery:
+    return ParsedQuery(
+        raw_text="test query",
+        dense_text="test query",
+        fts_terms=fts_terms or [],
+        entities=entities or [],
+        top_k=top_k,
+    )
 
 
 def _sample_indexer_doc(
@@ -204,7 +219,7 @@ async def test_search_returns_top_k_chunks(
     await repo.upsert_documents([doc], chunks)
 
     query_vec = [1.0] + [0.0] * 767
-    results = await repo.search(query_vec, top_k=3)
+    results = await repo.search(_sample_parsed_query(top_k=3), query_vec)
 
     assert len(results) == 3
 
@@ -219,7 +234,7 @@ async def test_search_returns_all_when_top_k_exceeds_count(
     await repo.upsert_documents([doc], chunks)
 
     query_vec = [1.0] + [0.0] * 767
-    results = await repo.search(query_vec, top_k=10)
+    results = await repo.search(_sample_parsed_query(top_k=10), query_vec)
 
     assert len(results) == 2
 
@@ -228,7 +243,7 @@ async def test_search_returns_empty_list_when_no_chunks(async_session: AsyncSess
     repo = RAGRepository(async_session)
     query_vec = [1.0] + [0.0] * 767
 
-    results = await repo.search(query_vec, top_k=5)
+    results = await repo.search(_sample_parsed_query(top_k=5), query_vec)
 
     assert results == []
 
@@ -242,11 +257,32 @@ async def test_search_raises_on_invalid_top_k(
     query_vec = [1.0] + [0.0] * 767
 
     with pytest.raises(ValueError):
-        await repo.search(query_vec, top_k=invalid_top_k)
+        await repo.search(_sample_parsed_query(top_k=invalid_top_k), query_vec)
 
 
 async def test_search_raises_on_empty_embedding(async_session: AsyncSession) -> None:
     repo = RAGRepository(async_session)
 
     with pytest.raises(ValueError):
-        await repo.search([], top_k=5)
+        await repo.search(_sample_parsed_query(top_k=5), [])
+
+
+def test_build_hybrid_search_query_compiles_for_postgresql() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    query = _sample_parsed_query(
+        top_k=5,
+        fts_terms=["ошибка", "cp_test_", "лимит"],
+        entities=["Starter", "ERR_SANDBOX_DAILY_CAP"],
+    )
+    stmt = RAGRepository.build_hybrid_search_query(query, [0.1] * 768)
+    sql = str(stmt.compile(dialect=postgresql.dialect()))
+
+    assert "WITH dense AS" in sql
+    assert "fts AS" in sql
+    assert "entities AS" in sql
+    assert "fused AS" in sql
+    assert "to_tsquery('simple'" in sql
+    assert "ts_rank_cd" in sql
+    assert "&&" in sql
+    assert "UNION ALL" in sql

@@ -1,14 +1,17 @@
 """RAG repository for indexing documents and chunks."""
 
 import hashlib
+import math
 import pathlib
+import re
 from typing import Dict, Optional, Sequence, Tuple
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import delete, func, literal_column, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import Float, Text, cast, delete, func, literal, literal_column, select, union_all
+from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Select
 
 try:
     from app.core.config import settings
@@ -16,7 +19,15 @@ except ModuleNotFoundError:
     from app.app.core.config import settings
 
 from rag.core.repository.models import RAGChunk, RAGDocument
-from rag.schemas import EmbeddedRAGChunk, RetrievedChunk, RAGDocument as IndexerRAGDocument
+from rag.schemas import (
+    EmbeddedRAGChunk,
+    ParsedQuery,
+    RAGChunk as SchemaRAGChunk,
+    RAGDocument as IndexerRAGDocument,
+    RetrievedChunk,
+)
+
+_TSQUERY_UNSAFE_RE = re.compile(r"[&|!():*<>'\"\\]+")
 
 
 def _normalize_source_path(path: pathlib.Path | str) -> str:
@@ -45,6 +56,44 @@ def _deterministic_document_id(source_path: str) -> str:
 def _deterministic_chunk_id(document_id: str, doc_chunk_index: int) -> str:
     """Generate a stable chunk primary key unique per (document_id, chunk_index)."""
     return f"{document_id}:{doc_chunk_index}"
+
+
+def _build_tsquery_string(fts_terms: Sequence[str]) -> str:
+    """Sanitize normalized FTS terms and join them into an OR-based tsquery string."""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for term in fts_terms:
+        cleaned = _TSQUERY_UNSAFE_RE.sub(" ", term)
+        for token in cleaned.split():
+            if token and token not in seen:
+                seen.add(token)
+                tokens.append(token)
+    return " | ".join(tokens)
+
+
+def _cosine_distance(a: Sequence[float], b: Sequence[float]) -> float:
+    """Compute cosine distance (1 - cosine_similarity) for SQLite fallback search."""
+    if not a or not b or len(a) != len(b):
+        return 1.0
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 1.0
+    return 1.0 - (dot / (norm_a * norm_b))
+
+
+def _orm_chunk_to_schema(row: RAGChunk) -> SchemaRAGChunk:
+    """Convert an ORM RAGChunk row to the Pydantic RAGChunk schema."""
+    metadata = dict(row.metadata_json or {})
+    return SchemaRAGChunk(
+        id=str(metadata.get("source_chunk_id", row.id)),
+        block_id=str(metadata.get("block_id", "")),
+        document_id=row.document_id,
+        chunk_index=int(metadata.get("block_chunk_index", row.chunk_index)),
+        text=row.content,
+        metadata=metadata,
+    )
 
 
 class RAGRepository:
@@ -166,11 +215,208 @@ class RAGRepository:
         return deleted_count, len(rows)
 
 
-    async def search(self, query_embedding: list[float], top_k: int) -> list[RetrievedChunk]:
-        """Search similar vectors using hybrid search"""
+    @staticmethod
+    def build_hybrid_search_query(
+        query: ParsedQuery,
+        query_embedding: Sequence[float],
+        *,
+        candidates_k: Optional[int] = None,
+        rrf_k: int = 60,
+        dense_weight: float = 1.0,
+        fts_weight: float = 1.0,
+        entity_weight: float = 1.0,
+    ) -> Select:
+        """Build a PostgreSQL hybrid search query fusing dense, FTS, and entity rankings via RRF."""
+        limit_k = candidates_k if candidates_k is not None else max(query.top_k * 4, 20)
+        embedding_list = list(query_embedding)
+
+        # 1. Dense vector branch (pgvector cosine distance)
+        dense_distance = RAGChunk.embedding.cosine_distance(embedding_list)
+        dense_cte = (
+            select(
+                RAGChunk.id.label("id"),
+                func.row_number().over(order_by=dense_distance.asc()).label("rnk"),
+            )
+            .order_by(dense_distance.asc())
+            .limit(limit_k)
+            .cte("dense")
+        )
+        rrf_branches = [
+            select(
+                dense_cte.c.id.label("id"),
+                (cast(literal(dense_weight), Float) / (literal(rrf_k) + dense_cte.c.rnk)).label("score"),
+            )
+        ]
+
+        # 2. Full-text search branch (PostgreSQL tsvector + ts_rank_cd)
+        tsquery_str = _build_tsquery_string(query.fts_terms)
+        if tsquery_str:
+            ts_query = func.to_tsquery(literal_column("'simple'"), tsquery_str)
+            fts_rank_expr = func.ts_rank_cd(RAGChunk.fts_vector, ts_query)
+            fts_cte = (
+                select(
+                    RAGChunk.id.label("id"),
+                    func.row_number().over(order_by=fts_rank_expr.desc()).label("rnk"),
+                )
+                .where(RAGChunk.fts_vector.op("@@")(ts_query))
+                .order_by(fts_rank_expr.desc())
+                .limit(limit_k)
+                .cte("fts")
+            )
+            rrf_branches.append(
+                select(
+                    fts_cte.c.id.label("id"),
+                    (cast(literal(fts_weight), Float) / (literal(rrf_k) + fts_cte.c.rnk)).label("score"),
+                )
+            )
+
+        # 3. Entity overlap branch (PostgreSQL text[] GIN index)
+        unique_entities = list(dict.fromkeys(e for e in query.entities if e))
+        if unique_entities:
+            entities_param = cast(literal(unique_entities), ARRAY(Text()))
+            entity_elem = func.unnest(RAGChunk.entities).table_valued("val")
+            entity_match_count = (
+                select(func.count())
+                .select_from(entity_elem)
+                .where(entity_elem.c.val == func.any(entities_param))
+                .scalar_subquery()
+            )
+            entity_cte = (
+                select(
+                    RAGChunk.id.label("id"),
+                    func.row_number().over(order_by=entity_match_count.desc()).label("rnk"),
+                )
+                .where(RAGChunk.entities.op("&&")(entities_param))
+                .order_by(entity_match_count.desc())
+                .limit(limit_k)
+                .cte("entities")
+            )
+            rrf_branches.append(
+                select(
+                    entity_cte.c.id.label("id"),
+                    (cast(literal(entity_weight), Float) / (literal(rrf_k) + entity_cte.c.rnk)).label("score"),
+                )
+            )
+
+        # 4. Reciprocal Rank Fusion across all active branches
+        unioned = union_all(*rrf_branches).subquery("rrf_parts")
+        fused_cte = (
+            select(
+                unioned.c.id.label("id"),
+                func.sum(unioned.c.score).label("score"),
+            )
+            .group_by(unioned.c.id)
+            .cte("fused")
+        )
+
+        return (
+            select(RAGChunk, fused_cte.c.score.label("score"))
+            .join(fused_cte, RAGChunk.id == fused_cte.c.id)
+            .order_by(fused_cte.c.score.desc())
+            .limit(query.top_k)
+        )
+
+    async def _search_sqlite(
+        self,
+        query: ParsedQuery,
+        query_embedding: Sequence[float],
+        *,
+        candidates_k: int,
+        rrf_k: int,
+        dense_weight: float,
+        fts_weight: float,
+        entity_weight: float,
+    ) -> list[RetrievedChunk]:
+        """In-memory RRF fallback for SQLite unit tests."""
+        rows = (await self.session.execute(select(RAGChunk))).scalars().all()
+        if not rows:
+            return []
+
+        by_id = {row.id: row for row in rows}
+        scores: Dict[str, float] = {}
+
+        # 1. Dense ranking
+        dense_ranked = sorted(
+            rows,
+            key=lambda row: _cosine_distance(row.embedding or [], query_embedding),
+        )[:candidates_k]
+        for rnk, row in enumerate(dense_ranked, start=1):
+            scores[row.id] = scores.get(row.id, 0.0) + dense_weight / (rrf_k + rnk)
+
+        # 2. FTS term overlap ranking
+        query_terms = {t.lower() for t in query.fts_terms if t}
+        if query_terms:
+            fts_scored = []
+            for row in rows:
+                chunk_terms = set((row.fts_vector or "").lower().split())
+                overlap = len(query_terms & chunk_terms)
+                if overlap > 0:
+                    fts_scored.append((overlap, row.id))
+            fts_scored.sort(key=lambda item: item[0], reverse=True)
+            for rnk, (_, chunk_id) in enumerate(fts_scored[:candidates_k], start=1):
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + fts_weight / (rrf_k + rnk)
+
+        # 3. Entity overlap ranking
+        query_entities = {e for e in query.entities if e}
+        if query_entities:
+            entity_scored = []
+            for row in rows:
+                chunk_entities = set(row.entities or [])
+                overlap = len(query_entities & chunk_entities)
+                if overlap > 0:
+                    entity_scored.append((overlap, row.id))
+            entity_scored.sort(key=lambda item: item[0], reverse=True)
+            for rnk, (_, chunk_id) in enumerate(entity_scored[:candidates_k], start=1):
+                scores[chunk_id] = scores.get(chunk_id, 0.0) + entity_weight / (rrf_k + rnk)
+
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[: query.top_k]
+        return [
+            RetrievedChunk(chunk=_orm_chunk_to_schema(by_id[chunk_id]), score=score)
+            for chunk_id, score in ranked
+        ]
+
+    async def search(
+        self,
+        query: ParsedQuery,
+        query_embedding: Sequence[float],
+        *,
+        rrf_k: int = 60,
+        dense_weight: float = 1.0,
+        fts_weight: float = 1.0,
+        entity_weight: float = 1.0,
+    ) -> list[RetrievedChunk]:
+        """Search chunks using hybrid RRF across dense embeddings, FTS vector, and entities."""
         if not query_embedding:
             raise ValueError("Query embedding cannot be empty")
-        if top_k <= 0:
+        if query.top_k <= 0:
             raise ValueError("Top k must be positive")
-        
-        
+        if rrf_k <= 0:
+            raise ValueError("rrf_k must be positive")
+
+        candidates_k = max(query.top_k * 4, 20)
+
+        if self.session.get_bind().dialect.name == "sqlite":
+            return await self._search_sqlite(
+                query,
+                query_embedding,
+                candidates_k=candidates_k,
+                rrf_k=rrf_k,
+                dense_weight=dense_weight,
+                fts_weight=fts_weight,
+                entity_weight=entity_weight,
+            )
+
+        stmt = self.build_hybrid_search_query(
+            query,
+            query_embedding,
+            candidates_k=candidates_k,
+            rrf_k=rrf_k,
+            dense_weight=dense_weight,
+            fts_weight=fts_weight,
+            entity_weight=entity_weight,
+        )
+        result = await self.session.execute(stmt)
+        return [
+            RetrievedChunk(chunk=_orm_chunk_to_schema(chunk), score=float(score))
+            for chunk, score in result.all()
+        ]
