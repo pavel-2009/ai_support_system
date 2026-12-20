@@ -103,11 +103,7 @@ class RAGRepository:
         embedding_model: str = settings.RAG_EMBEDDING_MODEL,
         embedding_dim: int = settings.RAG_EMBEDDING_DIM,
     ) -> Tuple[int, int]:
-        """Upsert a batch of documents and replace all their chunks.
-
-        One statement for documents upsert, one for deleting old chunks and
-        one for inserting new chunks. Returns (deleted_chunks, inserted_chunks).
-        """
+        """Upsert a batch of documents and replace all their chunks."""
         if not documents:
             return 0, 0
 
