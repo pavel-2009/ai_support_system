@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rag.core.repository import RAGChunk, RAGRepository
@@ -206,7 +206,19 @@ async def test_indexer_extracts_and_persists_chunk_entities_and_fts(
     assert stored_chunk.entities == ["Starter", "cp_test_", "ERR_SANDBOX_DAILY_CAP"]
     assert "стартер" in stored_chunk.fts_vector
     assert "песочничный" in stored_chunk.fts_vector
-    assert "err_sandbox_daily_cap" in stored_chunk.fts_vector
+    # PostgreSQL 'simple' parser splits underscore-delimited identifiers into positional lexemes
+    for token in ("err", "sandbox", "daily", "cap"):
+        assert f"'{token}'" in stored_chunk.fts_vector
+
+    fts_matched = (
+        await async_session.execute(
+            select(RAGChunk.id).where(
+                RAGChunk.id == stored_chunk.id,
+                RAGChunk.fts_vector.op("@@")(func.to_tsquery("simple", "err_sandbox_daily_cap")),
+            )
+        )
+    ).scalar_one_or_none()
+    assert fts_matched == stored_chunk.id
 
 
 async def test_search_returns_top_k_chunks(
