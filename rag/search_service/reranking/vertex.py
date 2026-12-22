@@ -1,10 +1,11 @@
 """Vertex AI reranker module."""
 
 import asyncio
-from typing import List
+from typing import Dict, Iterable, List, Optional, Set
 
 from google.cloud import discoveryengine_v1 as discoveryengine
 
+from rag.exceptions import RAGRerankError
 from rag.schemas.retrieval import RetrievedChunk
 from rag.search_service.reranking.base import BaseReranker
 
@@ -17,6 +18,7 @@ class VertexReranker(BaseReranker):
         project_id: str,
         location: str = "global",
         model: str = "semantic-ranker-default@latest",
+        min_score: Optional[float] = None,
     ):
         self.client = discoveryengine.RankServiceClient()
         self.rank_config = self.client.ranking_config_path(
@@ -25,6 +27,7 @@ class VertexReranker(BaseReranker):
             ranking_config="default_ranking_config",
         )
         self.model = model
+        self.min_score = min_score
 
     async def rerank(
         self,
@@ -58,7 +61,7 @@ class VertexReranker(BaseReranker):
                 title=str(item.chunk.metadata.get("title", "")),
                 content=item.chunk.text,
             )
-            for item in chunks
+            for item in chunks_by_id.values()
         ]
 
         request = discoveryengine.RankRequest(
@@ -68,27 +71,55 @@ class VertexReranker(BaseReranker):
             query=query,
             records=records,
         )
-        
-        response = self.client.rank(request=request)
 
-        result = []
+        try:
+            response = self.client.rank(request=request)
+        except Exception as exc:
+            raise RAGRerankError(f"Vertex AI rerank request failed: {exc}") from exc
 
-        for rec in response.records:
+        return self._format_response(
+            records=response.records,
+            chunks_by_id=chunks_by_id,
+            top_k=top_k,
+        )
+
+    def _format_response(
+        self,
+        records: Iterable[discoveryengine.RankingRecord],
+        chunks_by_id: Dict[str, RetrievedChunk],
+        top_k: int,
+    ) -> List[RetrievedChunk]:
+        """Map Vertex ranking records back to sorted, deduplicated RetrievedChunk items."""
+        reranked: List[RetrievedChunk] = []
+        seen_ids: Set[str] = set()
+
+        for rec in records:
+            if not rec.id or rec.id in seen_ids:
+                continue
+
             original = chunks_by_id.get(rec.id)
             if original is None:
                 continue
-            
-            new_score = float(rec.score)
-            result.append(original.model_copy(
-                update={
-                    "score": new_score,
-                    "retrieval_score": (
-                        original.retrieval_score
-                        if original.retrieval_score is not None
-                        else original.score
-                    ),
-                    "rerank_score": new_score,
-                }
-            ))
 
-        return result
+            score = float(rec.score)
+            if self.min_score is not None and score < self.min_score:
+                continue
+
+            seen_ids.add(rec.id)
+            retrieval_score = (
+                original.retrieval_score
+                if original.retrieval_score is not None
+                else original.score
+            )
+            reranked.append(
+                original.model_copy(
+                    update={
+                        "score": score,
+                        "retrieval_score": retrieval_score,
+                        "rerank_score": score,
+                    }
+                )
+            )
+
+        reranked.sort(key=lambda item: item.score, reverse=True)
+        return reranked[:top_k]

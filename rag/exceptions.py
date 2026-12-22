@@ -24,3 +24,8 @@ class RAGSplitterError(RAGException):
 class RAGEmbeddingError(RAGException):
     """RAG embedding exception"""
     pass
+
+
+class RAGRerankError(RAGException):
+    """RAG reranking exception"""
+    pass
