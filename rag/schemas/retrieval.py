@@ -31,3 +31,12 @@ class SearchResult(BaseModel):
     rerank_score: Optional[float] = Field(None, description="Rerank score")
     is_full_block: bool = Field(..., description="Is full block")
     metadata: Dict[str, Any] = Field(..., description="Metadata")
+
+
+class SearchResponse(BaseModel):
+    """Search response"""
+    query: str = Field(..., description="Query")
+    results: List[SearchResult] = Field(..., description="Search results")
+    total_candidates: int = Field(..., description="Total candidates")
+    reranked: bool = Field(..., description="Reranked")
+    expanded_blocks_count: int = Field(..., description="Expanded blocks count")
