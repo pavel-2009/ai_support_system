@@ -51,6 +51,18 @@ class Settings(BaseSettings):
     RAG_EMBEDDING_DIM: int = 768
     RAG_ENTITIES_PATH: pathlib.Path = pathlib.Path("knowledge_base/entities")
 
+    RAG_CANDIDATES_MULTIPLIER: int = 4
+    RAG_MIN_CANDIDATES: int = 20
+    RAG_MAX_CANDIDATES: int = 60
+
+    # Альтернатива для меньшей латентности — "semantic-ranker-fast-004"
+    RAG_RERANK_MODEL: str = "semantic-ranker-default@latest"
+    RAG_RERANK_LOCATION: str = "global"
+    RAG_RERANK_TIMEOUT: float = 5.0
+    RAG_RERANK_RETRY_ATTEMPTS: int = 2
+    RAG_RERANK_MIN_SCORE: float = 0.25
+    RAG_RERANK_BLOCK_EXPAND_THRESHOLD: float = 0.65
+
     # === AI ===
     LLM_BASE_URL: str = "http://localhost:11434/v1"
     LLM_API_KEY: str = "ollama"

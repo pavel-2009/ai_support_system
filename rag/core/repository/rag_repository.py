@@ -69,6 +69,18 @@ def _build_tsquery_string(fts_terms: Sequence[str]) -> str:
     return " | ".join(tokens)
 
 
+def _resolve_candidates_k(
+    top_k: int,
+    *,
+    multiplier: int = settings.RAG_CANDIDATES_MULTIPLIER,
+    min_candidates: int = settings.RAG_MIN_CANDIDATES,
+    max_candidates: int = settings.RAG_MAX_CANDIDATES,
+) -> int:
+    """Calculate per-branch candidate limit bounded by RAG min/max settings (never below top_k)."""
+    scaled = max(top_k * multiplier, min_candidates)
+    return max(top_k, min(scaled, max_candidates))
+
+
 def _orm_chunk_to_schema(row: RAGChunk) -> SchemaRAGChunk:
     """Convert an ORM RAGChunk row to the Pydantic RAGChunk schema."""
     metadata = dict(row.metadata_json or {})
@@ -198,7 +210,11 @@ class RAGRepository:
         entity_weight: float = 1.0,
     ) -> Select:
         """Build a PostgreSQL hybrid search query fusing dense, FTS, and entity rankings via RRF."""
-        limit_k = candidates_k if candidates_k is not None else max(parsed_query.top_k * 4, 20)
+        limit_k = (
+            candidates_k
+            if candidates_k is not None
+            else _resolve_candidates_k(parsed_query.top_k)
+        )
         embedding_list = list(query_embedding)
 
         # 1. Dense vector branch (pgvector cosine distance)
@@ -306,7 +322,7 @@ class RAGRepository:
         if rrf_k <= 0:
             raise ValueError("rrf_k must be positive")
 
-        candidates_k = max(parsed_query.top_k * 4, 20)
+        candidates_k = _resolve_candidates_k(parsed_query.top_k)
 
         stmt = self.build_hybrid_search_query(
             parsed_query=parsed_query,

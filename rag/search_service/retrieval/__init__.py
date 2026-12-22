@@ -1,5 +1,5 @@
-from .rag_retrieval import RAGRetrieval
+"""Retrieval modules for RAG search service."""
 
-__all__ = [
-    "RAGRetrieval",
-]
+from rag.search_service.retrieval.rag_retrieval import RAGRetrieval
+
+__all__ = ["RAGRetrieval"]

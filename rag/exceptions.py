@@ -1,31 +1,25 @@
-"""RAG exceptions"""
+"""RAG domain exceptions."""
 
 
 class RAGException(Exception):
-    """Base RAG exception"""
-    pass
+    """Base RAG exception."""
 
 
 class RAGDiscoveryError(RAGException):
-    """RAG file discovery exception"""
-    pass
+    """RAG file discovery exception."""
 
 
 class RAGParseError(RAGException):
-    """RAG parsing exception"""
-    pass
+    """RAG parsing exception."""
 
 
 class RAGSplitterError(RAGException):
-    """RAG splitting exception"""
-    pass
+    """RAG splitting exception."""
 
 
 class RAGEmbeddingError(RAGException):
-    """RAG embedding exception"""
-    pass
+    """RAG embedding exception."""
 
 
 class RAGRerankError(RAGException):
-    """RAG reranking exception"""
-    pass
+    """RAG reranking exception."""

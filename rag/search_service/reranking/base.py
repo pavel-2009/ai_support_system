@@ -1,11 +1,12 @@
 """Base reranker module."""
 
-from typing import List, Protocol
+from typing import List, Protocol, runtime_checkable
 
 from rag.schemas.reranking import SearchResponse
 from rag.schemas.retrieval import RetrievedChunk
 
 
+@runtime_checkable
 class BaseReranker(Protocol):
     """Base protocol for rerankers."""
 
