@@ -1,15 +1,13 @@
-"""Base reranker module"""
+"""Base reranker module."""
 
 from typing import List, Protocol
 
-from rag.schemas.retrieval import SearchResult
+from rag.schemas.reranking import SearchResult
 
 
 class BaseReranker(Protocol):
-    """Base class for reranker."""
-    def __init__(self):
-        pass
-    
+    """Base protocol for rerankers."""
+
     async def rerank(self, query: str, documents: List[SearchResult]) -> List[SearchResult]:
-        """Rerank documents"""
-        raise NotImplementedError
+        """Rerank search result items for a query."""
+        ...
