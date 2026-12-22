@@ -6,6 +6,7 @@ from typing import Dict, Iterable, List, Optional, Set
 from google.cloud import discoveryengine_v1 as discoveryengine
 
 from rag.exceptions import RAGRerankError
+from rag.schemas.reranking import SearchResponse, SearchResult
 from rag.schemas.retrieval import RetrievedChunk
 from rag.search_service.reranking.base import BaseReranker
 
@@ -34,8 +35,8 @@ class VertexReranker(BaseReranker):
         query: str,
         chunks: List[RetrievedChunk],
         top_k: int,
-    ) -> List[RetrievedChunk]:
-        """Rerank retrieved chunks."""
+    ) -> SearchResponse:
+        """Rerank retrieved chunks and return a SearchResponse."""
         return await asyncio.to_thread(self._rerank_sync, query, chunks, top_k)
 
     def _rerank_sync(
@@ -43,16 +44,22 @@ class VertexReranker(BaseReranker):
         query: str,
         chunks: List[RetrievedChunk],
         top_k: int,
-    ) -> List[RetrievedChunk]:
+    ) -> SearchResponse:
         """Sync reranking."""
-        if not chunks:
-            return []
-
         if not query.strip():
             raise ValueError("Query is required for reranking")
 
         if top_k <= 0:
             raise ValueError("top_k must be greater than 0")
+
+        if not chunks:
+            return SearchResponse(
+                query=query,
+                results=[],
+                total_candidates=0,
+                reranked=False,
+                expanded_blocks_count=0,
+            )
 
         chunks_by_id = {item.chunk.id: item for item in chunks}
         records = [
@@ -77,20 +84,27 @@ class VertexReranker(BaseReranker):
         except Exception as exc:
             raise RAGRerankError(f"Vertex AI rerank request failed: {exc}") from exc
 
-        return self._format_response(
+        results = self._format_results(
             records=response.records,
             chunks_by_id=chunks_by_id,
             top_k=top_k,
         )
+        return SearchResponse(
+            query=query,
+            results=results,
+            total_candidates=len(chunks),
+            reranked=True,
+            expanded_blocks_count=0,
+        )
 
-    def _format_response(
+    def _format_results(
         self,
         records: Iterable[discoveryengine.RankingRecord],
         chunks_by_id: Dict[str, RetrievedChunk],
         top_k: int,
-    ) -> List[RetrievedChunk]:
-        """Map Vertex ranking records back to sorted, deduplicated RetrievedChunk items."""
-        reranked: List[RetrievedChunk] = []
+    ) -> List[SearchResult]:
+        """Map Vertex ranking records to sorted, deduplicated SearchResult items."""
+        results: List[SearchResult] = []
         seen_ids: Set[str] = set()
 
         for rec in records:
@@ -111,15 +125,19 @@ class VertexReranker(BaseReranker):
                 if original.retrieval_score is not None
                 else original.score
             )
-            reranked.append(
-                original.model_copy(
-                    update={
-                        "score": score,
-                        "retrieval_score": retrieval_score,
-                        "rerank_score": score,
-                    }
+            results.append(
+                SearchResult(
+                    document_id=original.chunk.document_id,
+                    block_id=original.chunk.block_id,
+                    chunk_ids=[original.chunk.id],
+                    text=original.chunk.text,
+                    score=score,
+                    retrieval_score=retrieval_score,
+                    rerank_score=score,
+                    is_full_block=False,
+                    metadata=dict(original.chunk.metadata),
                 )
             )
 
-        reranked.sort(key=lambda item: item.score, reverse=True)
-        return reranked[:top_k]
+        results.sort(key=lambda item: item.score, reverse=True)
+        return results[:top_k]

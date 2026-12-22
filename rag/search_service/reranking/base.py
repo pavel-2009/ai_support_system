@@ -2,6 +2,7 @@
 
 from typing import List, Protocol
 
+from rag.schemas.reranking import SearchResponse
 from rag.schemas.retrieval import RetrievedChunk
 
 
@@ -13,6 +14,6 @@ class BaseReranker(Protocol):
         query: str,
         chunks: List[RetrievedChunk],
         top_k: int,
-    ) -> List[RetrievedChunk]:
-        """Rerank retrieved chunks for a query."""
+    ) -> SearchResponse:
+        """Rerank retrieved chunks for a query and return a SearchResponse."""
         ...
