@@ -297,4 +297,29 @@ def test_build_hybrid_search_query_compiles_for_postgresql() -> None:
     assert "to_tsquery('simple'" in sql
     assert "ts_rank_cd" in sql
     assert "&&" in sql
+    assert "AS anon_1(val)" in sql
     assert "UNION ALL" in sql
+
+
+async def test_search_executes_hybrid_query_with_fts_and_entities(
+    async_session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    repo = RAGRepository(async_session)
+    doc = _sample_indexer_doc(doc_id="doc-hybrid", path=tmp_path / "hybrid.md")
+    chunks = _sample_embedded_chunks("doc-hybrid", ["alpha chunk", "beta chunk"])
+    chunks[0].entities = ["Starter", "cp_test_"]
+    chunks[0].fts_terms = ["стартер", "ключ"]
+    chunks[1].entities = ["Enterprise"]
+    chunks[1].fts_terms = ["корпоративный"]
+    await repo.upsert_documents([doc], chunks)
+
+    query = _sample_parsed_query(
+        top_k=5,
+        fts_terms=["стартер", "ключ"],
+        entities=["Starter", "cp_test_"],
+    )
+    results = await repo.search(query, [1.0] + [0.0] * 767)
+
+    assert len(results) == 2
+    assert results[0].chunk.text == "alpha chunk"

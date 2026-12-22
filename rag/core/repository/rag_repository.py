@@ -245,11 +245,12 @@ class RAGRepository:
         unique_entities = list(dict.fromkeys(e for e in parsed_query.entities if e))
         if unique_entities:
             entities_param = cast(literal(unique_entities, type_=ARRAY(Text())), ARRAY(Text()))
-            entity_elem = func.unnest(RAGChunk.entities).table_valued("val")
+            entity_elem = func.unnest(RAGChunk.entities).table_valued("val").render_derived()
             entity_match_count = (
                 select(func.count())
                 .select_from(entity_elem)
                 .where(entity_elem.c.val == func.any(entities_param))
+                .correlate(RAGChunk)
                 .scalar_subquery()
             )
             entity_cte = (
