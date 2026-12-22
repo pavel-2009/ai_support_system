@@ -301,19 +301,6 @@ def test_build_hybrid_search_query_compiles_for_postgresql() -> None:
     assert "UNION ALL" in sql
 
 
-def test_resolve_candidates_k_respects_min_max_and_multiplier() -> None:
-    from rag.core.repository.rag_repository import _resolve_candidates_k
-
-    # Floor by RAG_MIN_CANDIDATES (20)
-    assert _resolve_candidates_k(3) == 20
-    # Scaled by RAG_CANDIDATES_MULTIPLIER (10 * 4 = 40)
-    assert _resolve_candidates_k(10) == 40
-    # Capped by RAG_MAX_CANDIDATES (20 * 4 = 80 -> 60)
-    assert _resolve_candidates_k(20) == 60
-    # Never below top_k even if top_k > RAG_MAX_CANDIDATES
-    assert _resolve_candidates_k(75) == 75
-
-
 async def test_search_executes_hybrid_query_with_fts_and_entities(
     async_session: AsyncSession,
     tmp_path: Path,

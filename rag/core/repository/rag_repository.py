@@ -69,18 +69,6 @@ def _build_tsquery_string(fts_terms: Sequence[str]) -> str:
     return " | ".join(tokens)
 
 
-def _resolve_candidates_k(
-    top_k: int,
-    *,
-    multiplier: int = settings.RAG_CANDIDATES_MULTIPLIER,
-    min_candidates: int = settings.RAG_MIN_CANDIDATES,
-    max_candidates: int = settings.RAG_MAX_CANDIDATES,
-) -> int:
-    """Calculate per-branch candidate limit bounded by RAG min/max settings (never below top_k)."""
-    scaled = max(top_k * multiplier, min_candidates)
-    return max(top_k, min(scaled, max_candidates))
-
-
 def _orm_chunk_to_schema(row: RAGChunk) -> SchemaRAGChunk:
     """Convert an ORM RAGChunk row to the Pydantic RAGChunk schema."""
     metadata = dict(row.metadata_json or {})
@@ -213,7 +201,10 @@ class RAGRepository:
         limit_k = (
             candidates_k
             if candidates_k is not None
-            else _resolve_candidates_k(parsed_query.top_k)
+            else min(
+                max(parsed_query.top_k * settings.RAG_CANDIDATES_MULTIPLIER, settings.RAG_MIN_CANDIDATES),
+                settings.RAG_MAX_CANDIDATES,
+            )
         )
         embedding_list = list(query_embedding)
 
@@ -322,7 +313,10 @@ class RAGRepository:
         if rrf_k <= 0:
             raise ValueError("rrf_k must be positive")
 
-        candidates_k = _resolve_candidates_k(parsed_query.top_k)
+        candidates_k = min(
+            max(parsed_query.top_k * settings.RAG_CANDIDATES_MULTIPLIER, settings.RAG_MIN_CANDIDATES),
+            settings.RAG_MAX_CANDIDATES,
+        )
 
         stmt = self.build_hybrid_search_query(
             parsed_query=parsed_query,

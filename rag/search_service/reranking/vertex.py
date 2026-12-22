@@ -3,10 +3,8 @@
 import asyncio
 from typing import Dict, Iterable, List, Optional, Set
 
-from google.api_core import exceptions as gcp_exceptions
-from google.api_core.client_options import ClientOptions
 from google.cloud import discoveryengine_v1 as discoveryengine
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 try:
     from app.core.config import settings
@@ -19,17 +17,8 @@ from rag.schemas.retrieval import RetrievedChunk
 from rag.search_service.reranking.base import BaseReranker
 
 
-def _is_retryable_rerank_error(error: BaseException) -> bool:
-    """Return True for transient RPC/network errors, False for permanent 4xx client errors."""
-    if isinstance(error, gcp_exceptions.ResourceExhausted):
-        return True
-    if isinstance(error, gcp_exceptions.ClientError):
-        return False
-    return isinstance(error, Exception)
-
-
 class VertexReranker(BaseReranker):
-    """Vertex AI Discovery Engine reranker."""
+    """Vertex AI reranker."""
 
     def __init__(
         self,
@@ -37,39 +26,16 @@ class VertexReranker(BaseReranker):
         location: str = settings.RAG_RERANK_LOCATION,
         model: str = settings.RAG_RERANK_MODEL,
         timeout: float = settings.RAG_RERANK_TIMEOUT,
-        retry_attempts: int = settings.RAG_RERANK_RETRY_ATTEMPTS,
         min_score: Optional[float] = settings.RAG_RERANK_MIN_SCORE,
     ) -> None:
-        if not project_id or not project_id.strip():
-            raise ValueError("project_id is required")
-        if not location or not location.strip():
-            raise ValueError("location is required")
-        if not model or not model.strip():
-            raise ValueError("model is required")
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
-        if retry_attempts <= 0:
-            raise ValueError("retry_attempts must be positive")
-
-        client_options = (
-            None
-            if location == "global"
-            else ClientOptions(api_endpoint=f"{location}-discoveryengine.googleapis.com")
-        )
-        self.client = (
-            discoveryengine.RankServiceClient()
-            if client_options is None
-            else discoveryengine.RankServiceClient(client_options=client_options)
-        )
+        self.client = discoveryengine.RankServiceClient()
         self.rank_config = self.client.ranking_config_path(
             project=project_id,
             location=location,
             ranking_config="default_ranking_config",
         )
-        self.location = location
         self.model = model
         self.timeout = timeout
-        self.retry_attempts = retry_attempts
         self.min_score = min_score
 
     async def rerank(
@@ -79,8 +45,26 @@ class VertexReranker(BaseReranker):
         top_k: int,
     ) -> SearchResponse:
         """Rerank retrieved chunks and return a SearchResponse."""
-        if not query or not query.strip():
+        return await asyncio.to_thread(self._rerank_sync, query, chunks, top_k)
+
+    @retry(
+        stop=stop_after_attempt(settings.RAG_RERANK_RETRY_ATTEMPTS),
+        wait=wait_exponential(multiplier=0.5, max=2),
+        reraise=True,
+    )
+    def _rank(self, request: discoveryengine.RankRequest) -> discoveryengine.RankResponse:
+        return self.client.rank(request=request, timeout=self.timeout)
+
+    def _rerank_sync(
+        self,
+        query: str,
+        chunks: List[RetrievedChunk],
+        top_k: int,
+    ) -> SearchResponse:
+        """Sync reranking."""
+        if not query.strip():
             raise ValueError("Query is required for reranking")
+
         if top_k <= 0:
             raise ValueError("top_k must be greater than 0")
 
@@ -93,10 +77,7 @@ class VertexReranker(BaseReranker):
                 expanded_blocks_count=0,
             )
 
-        chunks_by_id: Dict[str, RetrievedChunk] = {}
-        for item in chunks:
-            chunks_by_id.setdefault(item.chunk.id, item)
-
+        chunks_by_id = {item.chunk.id: item for item in chunks}
         records = [
             discoveryengine.RankingRecord(
                 id=item.chunk.id,
@@ -115,9 +96,7 @@ class VertexReranker(BaseReranker):
         )
 
         try:
-            response = await self._call_rank(request)
-        except RAGRerankError:
-            raise
+            response = self._rank(request)
         except Exception as exc:
             raise RAGRerankError(f"Vertex AI rerank request failed: {exc}") from exc
 
@@ -134,34 +113,13 @@ class VertexReranker(BaseReranker):
             expanded_blocks_count=0,
         )
 
-    async def _call_rank(
-        self,
-        request: discoveryengine.RankRequest,
-    ) -> discoveryengine.RankResponse:
-        """Execute RankServiceClient.rank in a worker thread with configured timeout and retries."""
-        retryer = AsyncRetrying(
-            stop=stop_after_attempt(self.retry_attempts),
-            wait=wait_exponential(multiplier=0.5, max=2.0),
-            retry=retry_if_exception(_is_retryable_rerank_error),
-            reraise=True,
-        )
-        async for attempt in retryer:
-            with attempt:
-                return await asyncio.to_thread(
-                    self.client.rank,
-                    request=request,
-                    retry=None,
-                    timeout=self.timeout,
-                )
-        raise RAGRerankError("Vertex AI rerank request exited without response")
-
     def _format_results(
         self,
         records: Iterable[discoveryengine.RankingRecord],
         chunks_by_id: Dict[str, RetrievedChunk],
         top_k: int,
     ) -> List[SearchResult]:
-        """Map Vertex ranking records to sorted, score-filtered, deduplicated SearchResult items."""
+        """Map Vertex ranking records to sorted, deduplicated SearchResult items."""
         results: List[SearchResult] = []
         seen_ids: Set[str] = set()
 
