@@ -17,7 +17,7 @@ os.environ.setdefault(
     str(ROOT_DIR / "secrets" / "gcp-key.json"),
 )
 
-from app.db import async_session, engine  # noqa: E402
+from app.db import async_session, engine  # noqa
 from rag.core.embedder import GeminiEmbedder  # noqa: E402
 from rag.core.parsing import QueryParser  # noqa: E402
 from rag.core.repository import RAGRepository  # noqa: E402
