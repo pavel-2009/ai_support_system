@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import sys
+import csv
 
 from ranx import Qrels, Run, compare, evaluate
 
@@ -29,14 +30,11 @@ from rag.search_service.reranking import VertexReranker  # noqa: E402
 from rag.search_service.retrieval import RAGRetrieval  # noqa: E402
 
 DATASET = ROOT_DIR / "knowledge_base" / "_eval" / "retrieval_eval.jsonl"
+OUTPUT_CSV = ROOT_DIR / "knowledge_base" / "_eval" / "retrieval_eval_results.csv"
 PROJECT_ID = "project-25da66b7-efb0-4357-a5e"
-METRICS = []
-
-for K in [5, 10, 15, 20, 25, 30]:
-    METRICS.append(f"precision@{K}")
-    METRICS.append(f"recall@{K}")
-    METRICS.append(f"mrr@{K}")
-    METRICS.append(f"ndcg@{K}")
+KS = [5, 10, 20]
+METRIC_NAMES = ("precision", "recall", "mrr", "ndcg")
+METRICS = [f"{m}@{k}" for k in KS for m in METRIC_NAMES]
 
 
 def to_files(pairs, root="knowledge_base/"):
@@ -59,15 +57,23 @@ async def main() -> None:
             for c in cases:
                 chunks = await retrieval.retrieve(SearchQuery(text=c["query"], top_k=30))
                 ret_run[c["id"]] = to_files((x.chunk.metadata.get("source", ""), x.score) for x in chunks)
-                resp = await reranker.rerank(c["query"], chunks, top_k=K * 3)
+                resp = await reranker.rerank(c["query"], chunks, top_k=KS[-1] * 3)
                 rr_run[c["id"]] = to_files((r.metadata.get("source", ""), r.score) for r in resp.results)
     finally:
         await engine.dispose()
 
     runs = [Run(ret_run, name="retrieval"), Run(rr_run, name="rerank")]
-    for r in runs:
-        print(r.name, evaluate(qrels, r, METRICS))
-    print(compare(qrels, runs, METRICS))
+    OUTPUT_CSV.parent.mkdir(parents=True, exist_ok=True)
+    with OUTPUT_CSV.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["run", "k", *METRIC_NAMES])
+        for r in runs:
+            scores = evaluate(qrels, r, METRICS)
+            for k in KS:
+                writer.writerow([r.name, k, *(round(scores[f"{m}@{k}"], 6) for m in METRIC_NAMES)])
+
+    print(compare(qrels, runs, metrics=METRICS))
+    print(f"\nРезультаты сохранены в {OUTPUT_CSV}")
 
 
 if __name__ == "__main__":

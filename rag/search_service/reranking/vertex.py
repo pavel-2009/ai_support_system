@@ -132,8 +132,8 @@ class VertexReranker(BaseReranker):
                 continue
 
             score = float(rec.score)
-            if self.min_score is not None and score < self.min_score:
-                continue
+            # if self.min_score is not None and score < self.min_score:
+            #     continue
 
             seen_ids.add(rec.id)
             results.append(
