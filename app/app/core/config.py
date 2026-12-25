@@ -55,8 +55,8 @@ class Settings(BaseSettings):
     RAG_MIN_CANDIDATES: int = 20
     RAG_MAX_CANDIDATES: int = 60
 
-    # Альтернатива для меньшей латентности — "semantic-ranker-fast-004"
-    RAG_RERANK_MODEL: str = "semantic-ranker-default@latest"
+    # Зафиксированная версия: default@latest и fast@latest сильно проседают на структурированных чанках
+    RAG_RERANK_MODEL: str = "semantic-ranker-default-004"
     RAG_RERANK_LOCATION: str = "global"
     RAG_RERANK_TIMEOUT: float = 5.0
     RAG_RERANK_RETRY_ATTEMPTS: int = 2
