@@ -30,8 +30,13 @@ from rag.search_service.retrieval import RAGRetrieval  # noqa: E402
 
 DATASET = ROOT_DIR / "knowledge_base" / "_eval" / "retrieval_eval.jsonl"
 PROJECT_ID = "project-25da66b7-efb0-4357-a5e"
-K = 5
-METRICS = [f"precision@{K}", f"recall@{K}", f"mrr@{K}", f"ndcg@{K}"]
+METRICS = []
+
+for K in [5, 10, 15, 20, 25, 30]:
+    METRICS.append(f"precision@{K}")
+    METRICS.append(f"recall@{K}")
+    METRICS.append(f"mrr@{K}")
+    METRICS.append(f"ndcg@{K}")
 
 
 def to_files(pairs, root="knowledge_base/"):
