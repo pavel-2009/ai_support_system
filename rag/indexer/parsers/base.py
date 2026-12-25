@@ -98,6 +98,14 @@ def format_structured_block(title: str | None, data: Any) -> str:
     return normalize_text_for_bge(body)
 
 
+def humanize_identifier(name: str) -> str:
+    """Convert snake_case or kebab-case identifier into a readable title."""
+    cleaned = re.sub(r"[_-]+", " ", name).strip()
+    if not cleaned:
+        return name
+    return cleaned[0].upper() + cleaned[1:]
+
+
 def extract_section_name(obj: Any, fallback: str) -> str:
     """Extract a human-readable section name from a mapping, or return fallback."""
     if isinstance(obj, dict):
@@ -106,6 +114,25 @@ def extract_section_name(obj: Any, fallback: str) -> str:
             if value:
                 return str(value)
     return fallback
+
+
+def extract_block_title(obj: Any, doc_title: str, fallback_section: str) -> str:
+    """Extract a descriptive title for a structured block, falling back to doc_title + section."""
+    if isinstance(obj, dict):
+        for key in ("title", "name", "plan_name"):
+            value = obj.get(key)
+            if isinstance(value, str) and value.strip():
+                text = normalize_text_for_bge(value)
+                return text if key == "title" else f"{doc_title}: {text}"
+        error_code = obj.get("error_code")
+        if error_code:
+            http_status = obj.get("http_status")
+            label = f"{error_code} (HTTP {http_status})" if http_status else str(error_code)
+            return f"{doc_title}: {label}"
+        schema_id = obj.get("schema_id")
+        if schema_id:
+            return f"{doc_title}: {schema_id}"
+    return f"{doc_title}: {humanize_identifier(fallback_section)}"
 
 
 class RAGParser(ABC):

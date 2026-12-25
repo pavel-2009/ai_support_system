@@ -14,7 +14,7 @@ import pathlib
 import sys
 import csv
 
-from ranx import Qrels, Run, compare, evaluate
+from ranx import Qrels, Run, evaluate
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT_DIR), str(ROOT_DIR / "app")]
@@ -33,8 +33,10 @@ DATASET = ROOT_DIR / "knowledge_base" / "_eval" / "retrieval_eval.jsonl"
 OUTPUT_CSV = ROOT_DIR / "knowledge_base" / "_eval" / "retrieval_eval_results.csv"
 PROJECT_ID = "project-25da66b7-efb0-4357-a5e"
 KS = [5, 10, 20]
-METRIC_NAMES = ("precision", "recall", "mrr", "ndcg")
-METRICS = [f"{m}@{k}" for k in KS for m in METRIC_NAMES]
+STAGE_METRICS = {
+    "retrieval": ("recall",),
+    "rerank": ("precision", "mrr", "ndcg"),
+}
 
 
 def to_files(pairs, root="knowledge_base/"):
@@ -62,17 +64,27 @@ async def main() -> None:
     finally:
         await engine.dispose()
 
-    runs = [Run(ret_run, name="retrieval"), Run(rr_run, name="rerank")]
+    runs = {
+        "retrieval": Run(ret_run, name="retrieval"),
+        "rerank": Run(rr_run, name="rerank"),
+    }
+
     OUTPUT_CSV.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT_CSV.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["run", "k", *METRIC_NAMES])
-        for r in runs:
-            scores = evaluate(qrels, r, METRICS)
+        writer.writerow(["stage", "k", "metric", "value"])
+        for stage, metric_names in STAGE_METRICS.items():
+            metrics = [f"{m}@{k}" for k in KS for m in metric_names]
+            scores = evaluate(qrels, runs[stage], metrics)
+            print(f"\n=== {stage.upper()} ===")
+            header = "k".ljust(4) + "".join(m.rjust(12) for m in metric_names)
+            print(header)
             for k in KS:
-                writer.writerow([r.name, k, *(round(scores[f"{m}@{k}"], 6) for m in METRIC_NAMES)])
+                row_vals = [round(scores[f"{m}@{k}"], 6) for m in metric_names]
+                print(str(k).ljust(4) + "".join(f"{v:12.4f}" for v in row_vals))
+                for m, v in zip(metric_names, row_vals):
+                    writer.writerow([stage, k, m, v])
 
-    print(compare(qrels, runs, metrics=METRICS))
     print(f"\nРезультаты сохранены в {OUTPUT_CSV}")
 
 

@@ -6,7 +6,7 @@ from typing import Dict, List
 import uuid
 
 from rag.exceptions import RAGParseError
-from rag.indexer.parsers.base import RAGParser, format_structured_block
+from rag.indexer.parsers.base import RAGParser, format_structured_block, humanize_identifier
 from rag.schemas.document import RAGBlock, RAGDocument
 
 _CHUNK_SIZE = 3
@@ -40,11 +40,14 @@ class CSVParser(RAGParser):
             raise RAGParseError(f"Empty CSV file {file_path}")
 
         document_id = str(uuid.uuid4())
+        doc_title = humanize_identifier(file_path.stem)
         blocks: List[RAGBlock] = []
 
         for idx in range(0, len(rows), _CHUNK_SIZE):
             chunk = rows[idx : idx + _CHUNK_SIZE]
-            section = f"rows_{idx + 1}_{idx + len(chunk)}"
+            row_start = idx + 1
+            row_end = idx + len(chunk)
+            section = f"rows_{row_start}_{row_end}"
             text = self._format_chunk(file_path.stem, chunk)
             blocks.append(
                 self._make_block(
@@ -53,8 +56,9 @@ class CSVParser(RAGParser):
                     text,
                     block_type="csv_rows",
                     section=section,
-                    row_start=idx + 1,
-                    row_end=idx + len(chunk),
+                    title=f"{doc_title} (rows {row_start}-{row_end})",
+                    row_start=row_start,
+                    row_end=row_end,
                     columns=column_names,
                 )
             )
@@ -64,6 +68,7 @@ class CSVParser(RAGParser):
             file_path,
             blocks,
             doc_type="csv",
+            title=doc_title,
             columns=column_names,
             row_count=len(rows),
         )

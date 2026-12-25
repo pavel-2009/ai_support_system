@@ -6,7 +6,12 @@ import uuid
 import yaml
 
 from rag.exceptions import RAGParseError
-from rag.indexer.parsers.base import RAGParser, format_structured_block
+from rag.indexer.parsers.base import (
+    RAGParser,
+    extract_block_title,
+    format_structured_block,
+    humanize_identifier,
+)
 from rag.schemas.document import RAGBlock, RAGDocument
 
 
@@ -28,6 +33,7 @@ class YAMLParser(RAGParser):
             raise RAGParseError(f"YAML root must be a mapping in {file_path}")
 
         document_id = str(uuid.uuid4())
+        doc_title = humanize_identifier(file_path.stem)
         blocks: List[RAGBlock] = [
             self._make_block(
                 document_id,
@@ -35,8 +41,9 @@ class YAMLParser(RAGParser):
                 format_structured_block(str(key), value),
                 block_type="yaml_section",
                 section=str(key),
+                title=extract_block_title(value, doc_title, str(key)),
             )
             for key, value in data.items()
         ]
 
-        return self._make_document(document_id, file_path, blocks, doc_type="yaml")
+        return self._make_document(document_id, file_path, blocks, doc_type="yaml", title=doc_title)

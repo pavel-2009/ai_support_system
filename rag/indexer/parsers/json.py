@@ -6,7 +6,13 @@ from typing import Any, List
 import uuid
 
 from rag.exceptions import RAGParseError
-from rag.indexer.parsers.base import RAGParser, extract_section_name, format_structured_block
+from rag.indexer.parsers.base import (
+    RAGParser,
+    extract_block_title,
+    extract_section_name,
+    format_structured_block,
+    humanize_identifier,
+)
 from rag.schemas.document import RAGBlock, RAGDocument
 
 
@@ -27,10 +33,16 @@ class JSONParser(RAGParser):
         document_id = str(uuid.uuid4())
         blocks: List[RAGBlock] = []
         extra_doc_meta: dict[str, Any] = {}
+        doc_title = humanize_identifier(file_path.stem)
 
         if isinstance(data, dict) and isinstance(data.get("entries"), list):
-            if isinstance(data.get("catalog_metadata"), dict):
-                extra_doc_meta["catalog_metadata"] = data["catalog_metadata"]
+            catalog_meta = data.get("catalog_metadata")
+            if isinstance(catalog_meta, dict):
+                extra_doc_meta["catalog_metadata"] = catalog_meta
+                if isinstance(catalog_meta.get("scope"), str) and catalog_meta["scope"].strip():
+                    doc_title = catalog_meta["scope"].strip()
+                elif isinstance(catalog_meta.get("catalog_id"), str) and catalog_meta["catalog_id"].strip():
+                    doc_title = humanize_identifier(catalog_meta["catalog_id"])
             entries = data["entries"]
         elif isinstance(data, list):
             entries = data
@@ -45,6 +57,7 @@ class JSONParser(RAGParser):
                         format_structured_block(section, value),
                         block_type="json_section",
                         section=section,
+                        title=extract_block_title(value, doc_title, section),
                     )
                 )
         else:
@@ -60,8 +73,16 @@ class JSONParser(RAGParser):
                         format_structured_block(section, entry),
                         block_type="json_entry",
                         section=section,
+                        title=extract_block_title(entry, doc_title, section),
                         entry_index=idx,
                     )
                 )
 
-        return self._make_document(document_id, file_path, blocks, doc_type="json", **extra_doc_meta)
+        return self._make_document(
+            document_id,
+            file_path,
+            blocks,
+            doc_type="json",
+            title=doc_title,
+            **extra_doc_meta,
+        )
