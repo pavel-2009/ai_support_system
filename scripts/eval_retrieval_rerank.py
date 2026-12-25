@@ -18,7 +18,7 @@ from ranx import Qrels, Run, compare, evaluate
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT_DIR), str(ROOT_DIR / "app")]
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://postgres:password@localhost:5432/mydatabase")
-os.environ.setdefault("GOOGLE_APPLICATION_CREDENTIALS", str(ROOT_DIR / "app" / "secrets" / "gcp-key.json"))
+os.environ.setdefault("GOOGLE_APPLICATION_CREDENTIALS", str(ROOT_DIR / "secrets" / "gcp-key.json"))
 
 from app.db import async_session, engine  # noqa: E402
 from rag.core.embedder import GeminiEmbedder  # noqa: E402

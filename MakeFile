@@ -31,5 +31,5 @@ index:
 check_index:
 		docker compose exec postgres psql -U postgres -d mydatabase -c "SELECT count(*) AS documents FROM rag_documents;" -c "SELECT count(*) AS chunks FROM rag_chunks;"
 
-rag_eval:
+rag-eval:
 		python3 -m scripts.eval_retrieval_rerank
